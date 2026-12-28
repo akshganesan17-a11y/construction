@@ -1,0 +1,31 @@
+/* Every colour, size and time in the app. DESIGN.md explains when to use each one. */
+:root {
+  color-scheme:light;
+  --bg:#ffffff; --surface:#f5f4f2; --raised:#ffffff; --ink:#1d1b18; --soft:#66615a; --line:#e7e4df; --border:#857f76;
+  --primary:#2447c8; --primary-press:#1b389f; --on-primary:#ffffff; --tint:#ebeffd;
+  --success:#0f7047; --success-bg:#e2f4ea; --warning:#8a5200; --warning-bg:#fff1d6; --error:#b3261e; --error-bg:#fcebe9; --scrim:#1d1b1880;
+
+  --font:"Anek Tamil Variable","Noto Sans Tamil",system-ui,sans-serif;
+  --text-1:400 0.8125rem/1rem var(--font); --text-2:400 0.9375rem/1.25rem var(--font); --text-3:400 1.0625rem/1.5rem var(--font);
+  --text-4:400 1.25rem/1.5rem var(--font); --text-5:400 1.75rem/2rem var(--font); --text-6:400 2.5rem/2.75rem var(--font);
+  --medium:600; --bold:700; --tight:-0.015em;
+
+  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:20px; --s-6:24px; --s-8:32px; --s-10:40px; --s-12:48px; --s-16:64px;
+  --r-1:8px; --r-2:12px; --r-3:24px; --r-full:999px;
+  --hair:1px; --ring:2px;
+  --shadow-1:0 1px 3px #1d1b1824; --shadow-2:0 8px 40px #1d1b1838;
+  --fast:150ms; --normal:200ms; --slow:300ms; --ease:cubic-bezier(.2,.8,.2,1);
+
+  --tap:44px; --tap-big:52px; --icon:24px; --icon-small:20px; --photo:320px; --bar:8px;
+  --w-side:240px; --w-form:440px; --w-sheet:480px; --w-page:1040px; --w-read:640px;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    color-scheme:dark;
+    --bg:#161412; --surface:#211e1b; --raised:#2c2824; --ink:#f6f3ef; --soft:#b0a99f; --line:#37322d; --border:#8a8278;
+    --primary:#a9bbff; --primary-press:#c3d0ff; --on-primary:#101a45; --tint:#232b49;
+    --success:#6fd3a3; --success-bg:#16352a; --warning:#f3bd63; --warning-bg:#3d2f16; --error:#ff9d94; --error-bg:#43211e; --scrim:#000000a6;
+    --shadow-1:0 1px 3px #00000066; --shadow-2:0 8px 40px #000000a6;
+  }
+}
+@media (prefers-reduced-motion:reduce) { :root { --fast:0ms; --normal:0ms; --slow:0ms } }

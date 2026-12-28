@@ -2,6 +2,7 @@ import type { Db, Sql } from "./db";
 import { category, type Direction } from "./categories";
 import { inr } from "./money";
 import type { Parsed } from "./statement";
+import { KNOWN, known as asKnown, pair } from "./mail";
 
 /** Every function takes the signed-in user and only ever touches that user's firm. */
 export type Actor = { id: number; firmId: number; role: "owner" | "accountant" | "supervisor" };
@@ -57,7 +58,10 @@ export async function importStatement(d: Db, a: Actor, accountId: number, fileNa
     if (!acc.length) throw new UserError("Choose a bank account.");
     const known = new Set((await q("select fingerprint from bank_txn where account_id=$1 and txn_date between $2 and $3",
       [accountId, p.rows[0].date, p.rows[p.rows.length - 1].date])).map((r) => r.fingerprint));
-    const fresh = p.rows.map((r, i) => ({ ...r, seq: i })).filter((r) => !known.has(r.fingerprint));
+    const unseen = p.rows.map((r, i) => ({ ...r, seq: i })).filter((r) => !known.has(r.fingerprint));
+    // Payments that already came in by email: the statement confirms them, and their explanation stays.
+    const mailed = (await q(`select ${KNOWN} from bank_txn where account_id=$1 and import_id is null and txn_date between $2::date-4 and $3::date+4`, [accountId, p.rows[0].date, p.rows[p.rows.length - 1].date])).map(asKnown);
+    const pairs = pair(unseen, mailed), met = new Set(pairs.map(([i]) => i)), fresh = unseen.filter((_, i) => !met.has(i));
     const [b] = await q("insert into import_batch (firm_id, account_id, file_name, row_count, new_count, user_id) values ($1,$2,$3,$4,$5,$6) returning id",
       [a.firmId, accountId, fileName.slice(0, 120), p.rows.length, fresh.length, a.id]);
     if (fresh.length) await q(
@@ -65,6 +69,8 @@ export async function importStatement(d: Db, a: Actor, accountId: number, fileNa
        select $1, $2, $3, x.date, x.seq, x.description, x.ref, x.party, x."partyKey", x.amount, x.balance, x.fingerprint
        from jsonb_to_recordset($4::jsonb) as x(date date, seq int, description text, ref text, party text, "partyKey" text, amount bigint, balance bigint, fingerprint text)`,
       [a.firmId, accountId, b.id, JSON.stringify(fresh)]);
+    for (const [i, j] of pairs) { const r = unseen[i]; await q(`update bank_txn set import_id=$2, txn_date=$3, seq=$4, description=$5, ref=$6, balance=$7, fingerprint=$8, party = case when party='Unknown' then $9 else party end, party_key = case when party_key='' then $10 else party_key end where id=$1`,
+      [mailed[j].id, b.id, r.date, r.seq, r.description, r.ref, r.balance, r.fingerprint, r.party, r.partyKey]); }
     await log(q, a, "Uploaded statement", `${acc[0].name}: ${fresh.length} new, ${p.rows.length - fresh.length} already there`);
     return { added: fresh.length, duplicates: p.rows.length - fresh.length };
   });
@@ -76,8 +82,10 @@ export async function undoImport(d: Db, a: Actor, importId: number) {
   await d.tx(async (q) => {
     const b = await q("select file_name from import_batch where firm_id=$1 and id=$2 for update", [a.firmId, importId]);
     if (!b.length) throw new UserError("Upload not found.");
-    const rows = await q("select status from bank_txn where firm_id=$1 and import_id=$2 for update", [a.firmId, importId]);
+    const rows = await q("select status from bank_txn where firm_id=$1 and import_id=$2 and email_key is null for update", [a.firmId, importId]);
     if (rows.some((r) => r.status === "done")) throw new UserError("Some payments in this upload are already explained, so it cannot be removed.");
+    // Payments that also came by email go back to waiting for a statement.
+    await q("update bank_txn set import_id=null, balance=null, fingerprint='email:' || email_key where firm_id=$1 and import_id=$2 and email_key is not null", [a.firmId, importId]);
     await q("delete from bank_txn where firm_id=$1 and import_id=$2", [a.firmId, importId]);
     await q("delete from import_batch where firm_id=$1 and id=$2", [a.firmId, importId]);
     await log(q, a, "Removed upload", b[0].file_name);
@@ -85,7 +93,7 @@ export async function undoImport(d: Db, a: Actor, importId: number) {
 }
 export const imports = (d: Db, a: Actor) => (office(a), d.q(
   `select i.id::int, i.file_name, i.row_count, i.new_count, b.name as account, to_char(i.created_at at time zone 'Asia/Kolkata','YYYY-MM-DD') as day,
-     exists (select 1 from bank_txn t where t.import_id=i.id and t.status='done') as used
+     exists (select 1 from bank_txn t where t.import_id=i.id and t.email_key is null and t.status='done') as used
    from import_batch i join bank_account b on b.id=i.account_id where i.firm_id=$1 order by i.id desc limit 20`, [a.firmId]));
 
 export type Txn = {
@@ -95,6 +103,8 @@ export type Txn = {
   suggestion: { category: string; siteId: number | null; site: string | null; personId: number | null; person: string | null; times: number } | null;
   /** Date of another payment of the same amount to the same party within a week. */
   twin: string | null;
+  /** Known only from a bank email so far. `stray`: a newer statement is in, and it was not on it. */
+  emailed: boolean; stray: boolean;
 };
 
 export type Filter = { status?: "open" | "done"; from?: string; to?: string; siteId?: number; limit?: number };
@@ -114,7 +124,8 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
        case when t.status='open' and r.category is not null and (r.site_id is null or rs.active) and (r.person_id is null or rp.active)
          then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'times', r.times) end as suggestion,
        (select to_char(max(w.txn_date),'YYYY-MM-DD') from bank_txn w where w.firm_id=t.firm_id and w.id<>t.id and t.amount<0 and w.amount=t.amount
-         and t.party_key<>'' and w.party_key=t.party_key and w.txn_date between t.txn_date-7 and t.txn_date+7) as twin
+         and t.party_key<>'' and w.party_key=t.party_key and w.txn_date between t.txn_date-7 and t.txn_date+7) as twin,
+       t.import_id is null as emailed, t.import_id is null and exists (select 1 from bank_txn w where w.account_id=t.account_id and w.import_id is not null and w.txn_date>t.txn_date+1) as stray
      from bank_txn t join bank_account b on b.id=t.account_id
      left join vendor_rule r on r.firm_id=t.firm_id and r.party_key=t.party_key and t.party_key<>'' and r.direction = case when t.amount<0 then 'out' else 'in' end
      left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id

@@ -1,19 +1,39 @@
-import Link from "next/link";
 import { requireOffice } from "@/lib/session";
 import { db } from "@/lib/db";
-import { accounts, latestDate, openCount, sites, transactions } from "@/lib/service";
+import { accounts, latestDate, openCount, report, sites } from "@/lib/service";
+import { balances, bills, cashEntries, positions, today } from "@/lib/cash";
+import { day } from "@/lib/output";
 import { inr } from "@/lib/money";
-import { balances, bills } from "@/lib/cash";
-import { Payment } from "./payment";
-export default async function Inbox() {
+import { Actions, ButtonLink, Empty, Facts, Hero, Meter, Notice, PageHead, Row, Rows, Section } from "../ui/basics";
+import { count, nice } from "../ui/text";
+import { shift } from "./range";
+import { Fresh } from "./fresh";
+const SHOW = 4;
+export default async function Home() {
   const u = await requireOffice(), d = await db();
-  const [o, list, ss, acc, last, people, bs] = await Promise.all([openCount(d, u), transactions(d, u, { status: "open", limit: 50 }), sites(d, u), accounts(d, u), latestDate(d, u), balances(d, u), bills(d, u)]);
-  if (!last) return <><h1>Start here</h1><ol className="steps">
-    <li className={ss.length ? "ok" : ""}><Link href="/setup">Add your sites</Link></li>
-    <li className={acc.length ? "ok" : ""}><Link href="/setup">Add your bank account</Link></li>
-    <li><Link href="/upload">Upload a bank statement</Link></li></ol></>;
-  if (!o.count) return <><h1>Every payment is explained</h1><p>Next, open the <Link href="/report">report</Link> or <Link href="/upload">upload a newer statement</Link>.</p></>;
-  return <><h1>{o.count} {o.count === 1 ? "payment needs" : "payments need"} details</h1><p className="lead">{inr(o.value)} not yet explained{o.flagged > 0 && <>, {o.flagged} not recognised</>}.</p>
-    {list.map((t) => <Payment key={t.id} t={t} sites={ss} owner={u.role === "owner"} people={people} bills={bs} />)}
-    {o.count > list.length && <p className="meta">Showing the latest {list.length}. Older ones appear as you finish these.</p>}</>;
+  const [o, bs, bl, ps, wait, last, ss, acc] = await Promise.all([openCount(d, u), balances(d, u), bills(d, u), positions(d, u), cashEntries(d, u, { pending: true, limit: 200 }), latestDate(d, u), sites(d, u), accounts(d, u)]);
+  if (!last) {
+    const steps = [{ href: "/setup", t: "Add your sites", s: "The jobs you are working on now", ok: ss.length > 0 }, { href: "/setup", t: "Add your bank account", s: "A name and the last 4 digits", ok: acc.length > 0 }, { href: "/upload", t: "Upload a bank statement", s: "Excel, CSV or PDF from your bank", ok: false }];
+    const next = steps.find((s) => !s.ok)!;
+    return <div className="narrow"><PageHead title={`Welcome, ${u.name.split(" ")[0]}`}>Three steps to your first site report.</PageHead><Rows>{steps.map((s) => <Row key={s.t} href={s.href} title={s.t} meta={s.s} pill={s.ok && "Done"} tone="success" />)}</Rows><Actions><ButtonLink variant="primary" href={next.href}>{next.t}</ButtonLink></Actions></div>;
+  }
+  const r = await report(d, u, shift(last, -6), last), sum = (k: string) => bl.filter((b) => b.kind === k).reduce((t, b) => t + b.left, 0);
+  const asks = wait.filter((c) => c.kind === "request"), checks = wait.filter((c) => c.kind === "spent"), late = bl.filter((b) => b.overdue), now = today();
+  const days = (due: string) => count(Math.round((Date.parse(now) - Date.parse(due)) / 864e5), "day");
+  const checkSum = inr(checks.reduce((t, c) => t + c.amount, 0)), live = ps.filter((p) => p.active);
+  const lead = o.count ? "payments" : checks.length ? "cash" : "clear";
+  return <div className="two"><Fresh /><div>
+    {lead === "payments" ? <Hero label={`${count(o.count, "payment")} to explain`} value={inr(o.value)} note={`Not linked to a reason yet. Records up to ${day(last)}.`}><Actions><ButtonLink variant="primary" href="/explain">Explain payments</ButtonLink><ButtonLink href="/upload" icon="upload">Upload statement</ButtonLink></Actions></Hero>
+      : lead === "cash" ? <Hero label={`${count(checks.length, "cash expense")} to check`} value={checkSum} note="Bank payments are all explained."><Actions><ButtonLink variant="primary" href="/cash">Check expenses</ButtonLink><ButtonLink href="/upload" icon="upload">Upload statement</ButtonLink></Actions></Hero>
+      : <Hero label={`Records up to ${day(last)}`} value="All caught up" note="Every payment is explained and checked."><Actions><ButtonLink variant="primary" href="/upload" icon="upload">Upload newer statement</ButtonLink></Actions></Hero>}
+    {o.flagged > 0 && <div className="actions"><Notice tone="error">{count(o.flagged, "payment")} marked as not yours. Check with your bank.</Notice></div>}
+    <Section title="Waiting for you">{asks.length || late.length || (checks.length && lead !== "cash") ? <Rows>
+      {asks.map((c) => <Row key={c.id} href="/cash" title={`${c.person} asked for ${inr(c.amount)}`} meta={c.note || "Site cash"} pill="Cash" />)}
+      {checks.length > 0 && lead !== "cash" && <Row href="/cash" title={`Check ${count(checks.length, "cash expense")}`} meta={checkSum} pill="Cash" />}
+      {late.slice(0, SHOW).map((b) => <Row key={`b${b.id}`} href="/bills" title={b.kind === "payable" ? `Pay ${nice(b.party)} ${inr(b.left)}` : `${nice(b.party)} owes ${inr(b.left)}`} meta={b.site} pill={`${days(b.due!)} late`} tone="error" />)}
+      {late.length > SHOW && <Row href="/bills" title={`${late.length - SHOW} more late bills`} />}</Rows> : <p className="quiet">Nothing else is waiting.</p>}</Section>
+  </div><div>
+    <Section title="Sites" more={live.length > 0 && <ButtonLink variant="text" href="/sites">See all</ButtonLink>}>{live.length ? <Rows>{live.slice(0, SHOW).map((p) => <Row key={p.id} href="/sites" title={p.name} end={inr(p.cost)}>{p.budgetPct !== null ? <><Meter pct={p.budgetPct} label={`${p.budgetPct}% of budget used`} /><small>{p.budgetPct}% of {inr(p.budget!)} budget</small></> : <small>Spent so far. No budget set.</small>}</Row>)}</Rows> : <Empty icon="sites" title="No sites yet" action={<ButtonLink href="/setup">Add a site</ButtonLink>} />}</Section>
+    <Section title="Right now" more={<ButtonLink variant="text" href="/report">Open report</ButtonLink>}><Facts items={[["Clients owe you", inr(sum("receivable"))], ["You owe", inr(sum("payable"))], ["Cash with supervisors", inr(bs.reduce((t, b) => t + Math.max(0, b.inHand), 0))], ["Bank in, last 7 days", inr(r.moneyIn)], ["Bank out, last 7 days", inr(r.moneyOut)]]} /></Section>
+  </div></div>;
 }

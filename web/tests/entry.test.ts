@@ -12,6 +12,7 @@ describe("spoken entries", () => {
     ["2 lakh steel velachery", 200000, "material", 1],
     ["1.5 lakh steel", 150000, "material", null],
     ["pathayiram kooli Tambaram", 10000, "labour", 2],
+    ["vela site mason ku ezhaayiram", 7000, "labour", null],
     ["rendu latcham kambi", 200000, "material", null],
     ["five thousand five hundred for plumber", 5500, "subcontractor", null],
     ["twenty two thousand wages", 22000, "labour", null],
@@ -31,7 +32,7 @@ it("uses the AI service only for gaps, and ignores made-up values", async () => 
   if (!process.env.DATABASE_URL) process.env.PGLITE_DIR = "memory://";
   const { db } = await import("../lib/db"), { understand } = await import("../lib/ai"), { createFirm } = await import("../lib/auth");
   const d = await db(), a = await createFirm(d, { firm: "AI", name: "x", email: `ai${Date.now()}@x.in`, password: "long-password" });
-  expect(await understand(d, a, "vela site ezhaayiram", sites)).toMatchObject({ amount: 700000, category: "labour", siteId: null });
+  expect(await understand(d, a, "vela site konjam panam", sites)).toMatchObject({ amount: 700000, category: "labour", siteId: null });
   await understand(d, a, "Tambaram labour 18500", sites);
   expect(calls).toBe(1);
   srv.close();

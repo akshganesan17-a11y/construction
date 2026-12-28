@@ -1,10 +1,11 @@
 /** Creates an invented Chennai firm to try the app with. Refuses to run against a production setup. */
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { db } from "../lib/db";
 import { addPerson, createFirm } from "../lib/auth";
 import { parseStatement, readGrid } from "../lib/statement";
 import * as s from "../lib/service";
 import * as c from "../lib/cash";
+import { newMailCode } from "../lib/mail";
 if (process.env.NODE_ENV === "production") throw new Error("Not for production.");
 const email = "demo@example.com", password = process.env.DEMO_PASSWORD ?? "demo-password";
 const d = await db();
@@ -31,5 +32,7 @@ await c.addBill(d, a, { ...bill, party: "Sri Balaji Steels", siteId: site["Velac
 await c.addBill(d, a, { ...bill, kind: "receivable", party: "Lakshmi Homes", siteId: site["Velachery villa"], date: "2026-12-01", due: "2026-12-20", amount: 40000000 });
 await c.setSiteMoney(d, a, site["Velachery villa"], { contract: 120000000, budget: 95000000, toFinish: 78000000 });
 await c.setSiteMoney(d, a, site["Tambaram flats"], { contract: null, budget: 3000000, toFinish: null });
+mkdirSync(".data", { recursive: true });
+writeFileSync(".data/demo-mail-code", await newMailCode(d, a), { mode: 0o600 }); // used by `npm run demo-mail`
 console.log(`Ready. Owner: ${email} / ${password}   Supervisor: 9000000001 / ${password}`);
 process.exit(0);
