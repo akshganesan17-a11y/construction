@@ -34,3 +34,16 @@ export const category = (key: string) => CATEGORIES.find((c) => c.key === key);
 /** What cash can be spent on. */
 export const CASH_CATEGORIES = CATEGORIES.filter((c) => c.dir === "out" && (c.effect === "spend" || c.key === "office"));
 export const COSTS = CATEGORIES.filter((c) => c.dir === "out" && c.effect === "spend");
+
+/** What else is worth knowing about a payment. All of it is optional. `items` are offered until the firm has its own. */
+export type Detail = { payee?: string; who?: string; item: string; items: string[]; qty?: boolean };
+export const DETAILS: Record<string, Detail> = {
+  labour: { payee: "Who did the work?", who: "Workers", item: "What type of labour?", items: ["Mason", "Helper", "Carpenter", "Bar bender", "Electrician", "Plumber", "Painter"] },
+  material: { payee: "Which vendor?", who: "Vendors", item: "Which material?", items: ["Cement", "Steel", "M-sand", "Bricks", "Jelly", "Tiles", "Paint"], qty: true },
+  subcontractor: { payee: "Which subcontractor?", who: "Subcontractors", item: "What type of work?", items: ["Civil", "Electrical", "Plumbing", "Painting", "Tiling", "Carpentry"] },
+  site_other: { item: "What was it?", items: ["Transport", "Machine rent", "Diesel", "Food", "Permit"] },
+  office: { item: "What was it?", items: ["Rent", "Salary", "Phone", "Travel", "Electricity bill"] },
+};
+export const UNITS = ["bags", "kg", "tonnes", "loads", "units", "cft", "sq ft", "pieces", "boxes", "litres", "metres"];
+/** The unit these are usually bought in. */
+export const USUAL_UNIT: Record<string, string> = { cement: "bags", steel: "kg", "m-sand": "units", jelly: "units", bricks: "pieces", tiles: "sq ft", paint: "litres" };
