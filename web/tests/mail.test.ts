@@ -33,6 +33,39 @@ describe("reading alerts", () => {
     "If you have made a payment of Rs 500.00 from your Account XX4321 by mistake, call us.",
     "Your payment of Rs 500 from account XX4321 could not be debited.",
   ])("leaves out: %s", (t) => expect(readAlert(t, at).kind).not.toBe("payment"));
+  // Many banks, from memory. Amount, account, name and reference must all be right.
+  it.each([
+    ["Your credit card bill payment: Rs 24,560.00 has been debited from your account XX4321 on 08-12-26 towards SBI CARD. Ref No 612345678901.", -2456000, "4321", "SBI CARD", "612345678901"],
+    ["Dear Customer, Your A/C XXXXX105560 has been credited by Rs 50,000.00 on 08/12/26 by transfer from LAKSHMI HOMES. Avl Bal Rs 95,000.00 -SBI", 5000000, "5560", "LAKSHMI HOMES", ""],
+    ["Dear Customer, your A/c X5560-debited by Rs.500.0 on 08Dec26 transfer to ANBU STORES Ref No 612345678901. If not done by you call 1800111109 -SBI", -50000, "5560", "ANBU STORES", "612345678901"],
+    ["INR 500.00 was debited from your A/c no. XX4321 on 08-12-26 at 16:15:00 IST. Transaction Info: UPI/P2M/612345678901/ANBU STORES. Axis Bank", -50000, "4321", "ANBU STORES", "612345678901"],
+    ["A/c *4321 debited Rs. 500.00 on 08-12-26 to ANBU STORES. UPI:612345678901. Not you? SMS BLOCK to 9289592895, Indian Bank", -50000, "4321", "ANBU STORES", "612345678901"],
+    ["Rs.500.00 paid thru A/C XX4321 on 08-12-26 16:15:00 to ANBU STORES, UPI Ref 612345678901. If not done, call Canara Bank", -50000, "4321", "ANBU STORES", "612345678901"],
+    ["Your A/c XX4321 has been Dr. with Rs 500.00 on 08-12-26 by UPI to ANBU STORES. - Union Bank", -50000, "4321", "ANBU STORES", ""],
+    ["Sent Rs.500.00 from Kotak Bank AC X4321 to anbu@ybl on 08-12-26.UPI Ref 612345678901. Not you, kotak.com", -50000, "4321", "anbu", "612345678901"],
+    ["You have received Rs 5,000.00 in your account XX4321 from LAKSHMI HOMES on 08-12-26 via NEFT. UTR SBIN12345678901.", 500000, "4321", "LAKSHMI HOMES", "SBIN12345678901"],
+    ["Your IDFC FIRST Bank account ending 4321 is debited by INR 500.00 on 08/12/26. Paid to ANBU STORES. New balance is INR 9,000.00", -50000, "4321", "ANBU STORES", ""],
+    ["Cheque no. 000123 for Rs 75,000.00 has been cleared from your account XX4321 on 08-12-26.", -7500000, "4321", "Unknown", ""],
+    ["Your EMI of Rs 18,500.00 for Loan XX5555 has been debited from your account XX4321 on 08-12-26.", -1850000, "4321", "Unknown", ""],
+  ])("any bank: %s", (t, amount, account, party, ref) => expect(readAlert(t, at)).toMatchObject({ kind: "payment", payment: { amount, account, party, ref, date: "2026-12-08" } }));
+  it.each([
+    "Your HDFC Bank Credit Card ending 8888 statement for December 2026 is ready. Total Amount Due Rs 24,560.00. Minimum Amount Due Rs 1,228.00. Payment Due Date 28-12-2026.",
+    "Dear Customer, your ICICI Bank Credit Card XX8888 bill of INR 24,560.00 is due on 28-Dec-26. Pay now to avoid charges. Ignore if already paid.",
+    "Payment of Rs 24,560.00 has been credited to your SBI Credit Card ending 8888 on 08-12-26. Thank you.",
+    "We have received payment of INR 24,560.00 towards your Axis Bank Credit Card no. XX8888 on 08-12-2026. It has been credited to your card account.",
+    "Dear Cardmember, Rs 24,560.00 was credited to your card account ending 8888 on 08-12-26.",
+    "Your AutoPay for Credit Card bill of Rs 24,560.00 will be debited from your account XX4321 on 28-12-26.",
+    "Refund of Rs 750.00 from AMAZON has been credited to your Credit Card ending 8888 on 08-12-26.",
+    "Your purchase of Rs 30,000 on Credit Card XX8888 can be converted to EMI. Processing fee Rs 199 debited to card account XX8888.",
+    "Your EMI of Rs 18,500.00 for Loan Account XX5555 is due on 10-12-26. Please keep enough balance in your account.",
+    "Rs 18,500.00 has been credited to your Loan Account XX5555 on 08-12-26.",
+    "Cashback of Rs 100 can be credited to your account XX4321 when you spend Rs 1,000.",
+    "Your e-statement for Account XX4321 for November 2026 is attached. Total debited Rs 3,45,000.00. Total credited Rs 4,00,000.00.",
+    "Your account XX4321 balance is Rs 9,000.00 as on 08-12-26.",
+    "A collect request of Rs 500.00 from ANBU@ybl is waiting. Your account XX4321 will be debited once you approve.",
+    "UPI mandate created for Rs 199.00 to NETFLIX from account XX4321. It will be debited every month.",
+  ])("not a bank payment: %s", (t) => expect(readAlert(t, at).kind).toBe("ignore"));
+  it("lists wording it has not seen, so nothing goes missing silently", () => expect(readAlert("Transfer of Rs 500.00 done. Account XX4321 used. Paid: ANBU STORES.", at)).toMatchObject({ kind: "unread", why: expect.stringMatching(/new to the app/) }));
   it("leaves out credit cards, and lists debit card payments as not read", () => {
     expect(readAlert("Rs.500.00 is debited from your HDFC Bank RuPay Credit Card ending 8888 towards VPA shop@okaxis on 08-12-26.", at).kind).toBe("ignore");
     expect(readAlert("Thank you for using HDFC Bank Debit Card ending 9999 for Rs 1200.00 at KAVERI HARDWARE on 08-12-2026.", at).kind).toBe("unread");
