@@ -20,6 +20,7 @@ export default async function Emails() {
   return <div className="narrow"><Fresh /><PageHead title="Bank emails">Payments arrive by themselves when your bank emails you. Your statement checks them later.</PageHead>
     {!link ? <Actions>{owner ? <Connect /> : <Notice tone="info">Ask the owner to connect bank emails.</Notice>}{Paste}</Actions>
       : <><Notice tone={quiet ? "warning" : link.last ? "success" : "info"}>{link.last ? `Connected. The helper last sent something ${since(link.ago!)}.${quiet ? " Check that it is still running." : ""}` : "Code made. Waiting for the first email."}</Notice><Actions>{Paste}{owner && <Connect again />}{owner && <SheetButton variant="text" label="Disconnect" title="Disconnect bank emails?" sub="New payments stop coming in. Everything already here stays."><Form action={stopMailAction} variant="danger" button="Disconnect" busy="Disconnecting…" /></SheetButton>}</Actions></>}
+    {link && <Rows><Row href="/account" title="Get asked on your phone" meta="A notification soon after each payment" /></Rows>}
     <Section title="Latest emails">{list.length ? <Rows>{list.map((m) => {
       const [pill, tone] = PILL[m.status], paid = m.amount !== null && <span className={m.amount > 0 ? "in" : ""}>{m.amount > 0 && "+"}{inr(Math.abs(m.amount))}</span>;
       const row = { title: m.party && m.party !== "Unknown" ? nice(m.party) : m.subject || "Bank email", meta: join(shortDay(m.day), m.account && `Account ${m.account}`), end: paid, pill, tone };

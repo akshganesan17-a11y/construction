@@ -53,6 +53,8 @@ Direct payments to suppliers and labour follow a second path: statement line →
 | **3. WhatsApp and voice** | Prompts, text, voice notes and bill photos; Tamil, Hindi, English and mixed speech; always confirm before saving | At least 90% of amounts and sites correct on 200 real messages, before user correction |
 | **4. Less typing** | Forwarded bank emails; Tally import file; duplicate and unusual-payment alerts | An accountant imports a month into Tally without retyping |
 
+**Phones:** the web app is added to the Home Screen and sends notifications, on iPhone and Android. **React Native comes later**, only if real users show one of these: notifications often arrive late or not at all, supervisors regularly work without signal, or contractors refuse anything outside an app store. The database, rules and email reading would stay; mainly the phone screens would be new.
+
 **Not building now:** native apps, SMS reading, payouts or wallets, Account Aggregator, attendance, purchase orders, GST matching, lending, forecasting, benchmarks. Add one only when three paying firms ask for it.
 
 ### Technical choices
@@ -136,7 +138,7 @@ At 69 firms and 2 hours each, support takes about 138 hours a month, close to on
 
 ## 10. Next step
 
-Start city: **Chennai**. Releases 1 and 2 are built, plus voice entry, and tested with made-up data. PDF statements, password reset, unpaid bills and estimated margin were brought forward. Still to come: WhatsApp, Tally import and forwarded bank emails. See `web/README.md` and `web/DEPLOY.md`.
+Start city: **Chennai**. Releases 1 and 2 are built, plus voice entry, and tested with made-up data. PDF statements, password reset, unpaid bills and estimated margin were brought forward. Payments from bank emails, bill photo reading and phone notifications are also built. Next: match payments to bills by name and amount, name a vendor once, and suggest a vendor's usual sites. After the first test with a contractor: supervisors send a payment request before the owner pays. Still to come: WhatsApp and Tally import. See `web/README.md` and `web/DEPLOY.md`.
 
 Hosting starts on free plans for a demo. **Before the first paying customer**, move to paid hosting: Vercel's free plan is for non-commercial use only, and Supabase's has no backups. This is part of the monthly running cost in section 6.
 

@@ -114,4 +114,5 @@ export async function sessionUser(d: Db, token: string | undefined): Promise<Ses
   const [u] = await d.q("select u.id, u.firm_id, u.role, u.name, f.name as firm from session s join app_user u on u.id=s.user_id join firm f on f.id=u.firm_id where s.token_hash=$1 and s.expires_at>now() and u.active", [sha(token)]);
   return u ? { id: Number(u.id), firmId: Number(u.firm_id), role: u.role, name: u.name, firm: u.firm } : null;
 }
+export const sessionHash = (token: string) => sha(token);
 export const logout = (d: Db, token: string) => d.q("delete from session where token_hash=$1", [sha(token)]);

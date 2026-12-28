@@ -9,6 +9,7 @@ import * as svc from "@/lib/service";
 import * as cash from "@/lib/cash";
 import { hear, readBill, understand, type BillDraft } from "@/lib/ai";
 import * as mail from "@/lib/mail";
+import * as push from "@/lib/push";
 import { readPdf } from "@/lib/pdf";
 import type { Draft } from "@/lib/entry";
 import { COOKIE, requireUser } from "@/lib/session";
@@ -21,6 +22,10 @@ const text = (f: FormData, k: string) => { const v = f.get(k); return typeof v =
 async function attempt(fn: () => Promise<string | void>): Promise<State> {
   try { const ok = await fn(); revalidatePath("/", "layout"); return { ok: ok ?? "Saved" }; }
   catch (e) { if (e instanceof svc.UserError || e instanceof StatementError) return { error: e.message }; throw e; }
+}
+/** For things no page shows, so nothing needs to be loaded again. */
+async function attemptQuiet(fn: () => Promise<string | void>): Promise<State> {
+  try { return { ok: (await fn()) ?? "Saved" }; } catch (e) { if (e instanceof svc.UserError) return { error: e.message }; throw e; }
 }
 async function start(token: string) {
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: auth.SESSION_DAYS * 86400 });
@@ -106,6 +111,20 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
 
 export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
 export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); const n = await mail.placeWaiting(await db(), u); return n ? `Account added, with ${n} ${n === 1 ? "payment" : "payments"} from email` : "Account added"; }); }
+
+/** `hello`: send a first notification, so the person sees that it works. */
+export async function addDeviceAction(device: string, hello: boolean): Promise<State> {
+  const u = await requireUser(), token = (await cookies()).get(COOKIE)?.value ?? "";
+  return attemptQuiet(async () => {
+    let x: push.Device;
+    try { const j = JSON.parse(String(device).slice(0, 3000)); x = { endpoint: String(j.endpoint), keys: { p256dh: String(j.keys.p256dh), auth: String(j.keys.auth) } }; } catch { throw new svc.UserError("Notifications are not supported in this browser."); }
+    const d = await db();
+    await push.addDevice(d, u, auth.sessionHash(token), x);
+    if (hello && !(await push.notify(d, u.firmId, { title: "Notifications are on", body: "You will be asked about new payments here.", url: "/", tag: "hello" }, x.endpoint))) return "Turned on, but the first notification did not go out. Check again after your next payment";
+    return "Notifications are on";
+  });
+}
+export async function removeDeviceAction(endpoint: string): Promise<State> { const u = await requireUser(); return attemptQuiet(async () => { await push.removeDevice(await db(), u, String(endpoint)); }); }
 
 /** Reads a bill photo into a draft. Nothing is saved here. */
 export async function scanAction(f: FormData): Promise<{ error: string } | BillDraft> {

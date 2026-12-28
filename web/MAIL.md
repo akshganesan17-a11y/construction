@@ -39,6 +39,18 @@ No password is needed. A script runs inside your own Gmail every 5 minutes.
 
 Google will warn that the app is not verified, because it is your own script. Only allow a script you pasted yourself. For a real customer, get their written consent first, and use a mailbox set up for bank alerts if they have one.
 
+## Get asked on your phone
+
+This works with the online app, not the laptop one. In **My account**, choose **Turn on notifications**.
+
+**On an iPhone (iOS 16.4 or later)**, first put the app on the Home Screen: open your main Vercel address in Safari, tap **Share**, then **Add to Home Screen**. Open Site Money from the new icon, sign in there, and turn on notifications.
+
+- A notification follows soon after the bank's email is read, so with the Gmail script it can take about 5 minutes. A late bank email means a late notification.
+- Nothing is sent from 10 at night to 7 in the morning, or for emails more than 3 hours old.
+- One reminder goes out between about 7 and 8 in the evening if something is still waiting.
+- Only the owner and accountant get them. Signing out on a phone stops them there.
+- The amount and name pass, encrypted, through Apple's or Google's notification service, and can show on the lock screen.
+
 ## What is checked
 
 - The sender must be a known Indian bank address or end in `.bank.in`, **and** Gmail must have confirmed the bank really signed it. Forged emails are refused.

@@ -81,7 +81,7 @@ async function place(q: Sql, a: Actor, mailKey: string, p: Payment): Promise<{ s
 
 export async function receive(d: Db, a: Actor, m: Mail): Promise<Result> {
   if (!m.genuine) return "refused";
-  const read = readAlert(m.text, m.at), key = sha(m.id || `${m.from}|${+m.at}|${m.text}`);
+  const read = readAlert(m.text, m.at, m.pasted), key = sha(m.id || `${m.from}|${+m.at}|${m.text}`);
   if (read.kind === "ignore") return "ignored"; // offers, statements, sign-in notices: nothing is kept
   return d.tx(async (q) => {
     await q("delete from mail_in where firm_id=$1 and mail_key=$2 and status='unread'", [a.firmId, key]); // try again after the reader improves
@@ -111,7 +111,7 @@ export async function placeWaiting(d: Db, a: Actor) {
 export async function pasteMail(d: Db, a: Actor, text: string): Promise<Result> {
   office(a);
   if (text.trim().length < 20) throw new UserError("Paste the whole email text.");
-  const r = await receive(d, a, { id: "", from: "Pasted", subject: "Pasted email", at: new Date(), text: text.slice(0, 20000), genuine: true });
+  const r = await receive(d, a, { id: "", from: "Pasted", subject: "Pasted email", at: new Date(), text: text.slice(0, 20000), genuine: true, pasted: true });
   if (r === "ignored") throw new UserError("No payment was found in that text. Paste the whole email, from the first line.");
   return r;
 }
