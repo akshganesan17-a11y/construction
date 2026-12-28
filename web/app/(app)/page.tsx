@@ -7,6 +7,7 @@ import { inr } from "@/lib/money";
 import { Actions, ButtonLink, Empty, Facts, Hero, Meter, Notice, PageHead, Row, Rows, Section } from "../ui/basics";
 import { count, nice } from "../ui/text";
 import { shift } from "./range";
+import { Fresh } from "./fresh";
 const SHOW = 4;
 export default async function Home() {
   const u = await requireOffice(), d = await db();
@@ -21,7 +22,7 @@ export default async function Home() {
   const days = (due: string) => count(Math.round((Date.parse(now) - Date.parse(due)) / 864e5), "day");
   const checkSum = inr(checks.reduce((t, c) => t + c.amount, 0)), live = ps.filter((p) => p.active);
   const lead = o.count ? "payments" : checks.length ? "cash" : "clear";
-  return <div className="two"><div>
+  return <div className="two"><Fresh /><div>
     {lead === "payments" ? <Hero label={`${count(o.count, "payment")} to explain`} value={inr(o.value)} note={`Not linked to a reason yet. Records up to ${day(last)}.`}><Actions><ButtonLink variant="primary" href="/explain">Explain payments</ButtonLink><ButtonLink href="/upload" icon="upload">Upload statement</ButtonLink></Actions></Hero>
       : lead === "cash" ? <Hero label={`${count(checks.length, "cash expense")} to check`} value={checkSum} note="Bank payments are all explained."><Actions><ButtonLink variant="primary" href="/cash">Check expenses</ButtonLink><ButtonLink href="/upload" icon="upload">Upload statement</ButtonLink></Actions></Hero>
       : <Hero label={`Records up to ${day(last)}`} value="All caught up" note="Every payment is explained and checked."><Actions><ButtonLink variant="primary" href="/upload" icon="upload">Upload newer statement</ButtonLink></Actions></Hero>}

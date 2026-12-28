@@ -71,9 +71,10 @@ Short, friendly, action first. "Save and next", not "Submit". Buttons say what h
 1. One primary action, and the most important information first.
 2. Loading, empty, error, success and disabled states exist.
 3. Works at 320px, on a phone and on a laptop, in light and dark.
-4. Every control is at least 44px, labelled, and reachable by keyboard with a visible focus.
-5. Every tap reacts at once. A lost connection keeps what was entered.
-6. `npm test` passes.
+4. Data that arrives by itself appears within 20 seconds, and never while a sheet is open.
+5. Every control is at least 44px, labelled, and reachable by keyboard with a visible focus.
+6. Every tap reacts at once. A lost connection keeps what was entered.
+7. `npm test` passes.
 
 ## Adding to this file
 Get approval before adding a new pattern, component or token. Then record it here in the same change.

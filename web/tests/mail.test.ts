@@ -1,0 +1,113 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { readAlert, readMail } from "../lib/alert";
+import { db, type Db } from "../lib/db";
+import { addPerson, createFirm } from "../lib/auth";
+import * as m from "../lib/mail";
+import * as s from "../lib/service";
+import { parseStatement, readGrid } from "../lib/statement";
+const at = new Date("2026-12-08T10:00:00Z");
+// Invented payments. The wording follows what is publicly described for these banks; real emails may differ.
+describe("reading alerts", () => {
+  it.each([
+    ["Dear Customer, Rs.31750.50 has been debited from account 4321 to VPA anbupaints@okaxis ANBU PAINTS on 08-12-26. Your UPI transaction reference number is 700000000004.", -3175050, "4321", "ANBU PAINTS", "700000000004", "2026-12-08"],
+    ["Rs. 2,50,000.00 is successfully credited to your account **4321 by VPA client@okicici LAKSHMI HOMES on 07-12-26. Your UPI transaction reference number is 612345678901.", 25000000, "4321", "LAKSHMI HOMES", "612345678901", "2026-12-07"],
+    ["Your account XX234 is debited for Rs 500.00 on 08-Dec-26; MURUGAN credited. UPI:612345678902. Available balance is Rs 9,000.00", -50000, "234", "MURUGAN", "612345678902", "2026-12-08"],
+    ["Dear Customer, Your A/C XXXXX105560 has a debit by NACH of Rs 10,000.00 on 05/12/26. Avl Bal Rs 45,000.00.", -1000000, "5560", "Unknown", "", "2026-12-05"],
+    ["INR 1,50,000.00 has been credited to your A/c No. XX4321 on 06/12/2026 by NEFT from LAKSHMI HOMES. UTR ICICN12345678901.", 15000000, "4321", "LAKSHMI HOMES", "ICICN12345678901", "2026-12-06"],
+    ["Available balance: Rs. 99,999.00. Your a/c no. XX4321 has been debited with Rs.20,000 towards RAMESH SITE on 04-12-2026.", -2000000, "4321", "RAMESH SITE", "", "2026-12-04"],
+  ])("%s", (t, amount, account, party, ref, date) => expect(readAlert(t, at)).toMatchObject({ kind: "payment", payment: { amount, account, party, ref, date } }));
+  it.each([
+    "123456 is your OTP for a payment of Rs 500. Do not share it.",
+    "Rs 5,000 will be debited from your account XX4321 on 10-12-26 for your SIP.",
+    "Your December statement for account XX4321 is ready.",
+    "Get a loan of Rs 5,00,000 credited quickly!",
+    "Your payment of Rs 500 from account XX4321 could not be debited.",
+  ])("leaves out: %s", (t) => expect(readAlert(t, at).kind).not.toBe("payment"));
+  it("does not guess when the direction is unclear", () => expect(readAlert("Rs 500.00 credited to beneficiary ANBU a/c no. XX99 from your a/c XX4321 via IMPS on 08-12-26", at).kind).toBe("unread"));
+  it("does not count a failed payment", () => expect(readAlert("Rs 500.00 debited from your account XX4321 has failed and will be returned.", at).kind).not.toBe("payment"));
+  it("uses the day it arrived when the date is missing or odd", () => {
+    for (const x of ["", " on 01-01-20"]) expect(readAlert(`Rs.900 has been debited from account 4321 to VPA a.b@ybl${x}.`, new Date("2026-12-07T20:00:00Z"))).toMatchObject({ payment: { date: "2026-12-08", amount: -90000 } });
+  });
+});
+const raw = (o: { from?: string; auth?: string[]; id?: string; body?: string; html?: boolean; day?: string } = {}) => [...(o.auth ?? ["mx.google.com; dkim=pass header.i=@hdfcbank.net header.s=x; spf=pass"]).map((a) => `Authentication-Results: ${a}`), `From: Bank <${o.from ?? "alerts@hdfcbank.net"}>`, "To: me@example.com", "Subject: Alert", `Date: ${o.day ?? "08"} Dec 2026 23:00:00 +0530`, `Message-ID: <${o.id ?? "1"}@x>`, `Content-Type: text/${o.html ? "html" : "plain"}; charset=utf-8`, "", o.body ?? "Rs.10 has been debited from account 4321"].join("\r\n");
+describe("who sent it", () => {
+  it("accepts a bank's signed email", async () => { expect((await readMail(raw())).genuine).toBe(true); expect((await readMail(raw({ from: "a@alerts.hdfc.bank.in", auth: ["mx.google.com; dmarc=pass (p=REJECT) header.from=alerts.hdfc.bank.in"] }))).genuine).toBe(true); });
+  it.each([
+    ["no check", { auth: [] }],
+    ["failed check", { auth: ["mx.google.com; dkim=fail header.i=@hdfcbank.net; dmarc=fail header.from=hdfcbank.net"] }],
+    ["signed by someone else", { auth: ["mx.google.com; dkim=pass header.i=@evil.com"] }],
+    ["a pass the sender wrote, below the real one", { auth: ["mx.google.com; dkim=none", "mx.google.com; dkim=pass header.i=@hdfcbank.net"] }],
+    ["another server's word", { auth: ["evil.com; dkim=pass header.i=@hdfcbank.net"] }],
+    ["a look-alike address", { from: "alerts@hdfcbank.net.evil.com", auth: ["mx.google.com; dkim=pass header.i=@hdfcbank.net.evil.com"] }],
+    ["a look-alike .bank.in", { from: "a@fakebank.in", auth: ["mx.google.com; dkim=pass header.i=@fakebank.in"] }],
+  ])("refuses: %s", async (_, o) => expect((await readMail(raw(o))).genuine).toBe(false));
+  it("reads HTML emails", async () => { const x = await readMail(raw({ html: true, body: "<style>p{}</style><p>Dear&nbsp;Customer,</p><p>Rs.<b>42.50</b> has been debited from account <b>4321</b> to VPA a.shop@ybl A SHOP on 08-12-26.</p>" })); expect(readAlert(x.text, x.at)).toMatchObject({ payment: { amount: -4250, party: "A SHOP" } }); });
+});
+describe("in the books", () => {
+  let d: Db, A: s.Actor, B: s.Actor, acc: number, site: number;
+  let n = 0;
+  const send = async (body: string, a = A) => m.receive(d, a, { ...(await readMail(raw({ id: `t${++n}`, body, day: body.match(/ on (\d\d)-/)?.[1] }))) });
+  const upi = (rs: string, vpa: string, ref: string, day = "08-12-26", ac = "4321") => `Rs.${rs} has been debited from account ${ac} to VPA ${vpa} X SHOP on ${day}. Your UPI transaction reference number is ${ref}.`;
+  const load = (rows: string) => s.importStatement(d, A, acc, "s.csv", parseStatement(readGrid(new TextEncoder().encode("Date,Description,Debit,Credit\n" + rows))));
+  const all = () => s.transactions(d, A), of = async (amount: number) => (await all()).filter((t) => t.amount === amount);
+  beforeAll(async () => {
+    if (!process.env.DATABASE_URL) process.env.PGLITE_DIR = "memory://";
+    d = await db(); const u = Date.now();
+    A = await createFirm(d, { firm: "MA", name: "A", email: `ma${u}@x.in`, password: "long-password" }); B = await createFirm(d, { firm: "MB", name: "B", email: `mb${u}@x.in`, password: "long-password" });
+    acc = await s.addAccount(d, A, "HDFC 4321"); site = await s.addSite(d, A, "Site");
+  }, 30000);
+  it("adds a payment once, then the statement confirms it and keeps the explanation", async () => {
+    const t = upi("1000.00", "shop@ybl", "611111111111"), mail = await readMail(raw({ id: "same", body: t }));
+    expect(await m.receive(d, A, mail)).toBe("added"); expect(await m.receive(d, A, mail)).toBe("known");
+    expect(await send(t)).toBe("known"); // a second email about the same payment
+    const [p] = await of(-100000); expect(p.emailed).toBe(true);
+    await s.explain(d, A, p.id, [{ category: "material", siteId: site, amount: 100000 }]);
+    const file = "09/12/2026,UPI-X SHOP-shop@ybl-HDFC0001-611111111111-UPI,1000,\n10/12/2026,UPI-Y-other@ybl-HDFC0001-622222222222-UPI,70,";
+    expect(await load(file)).toEqual({ added: 1, duplicates: 1 });
+    expect(await of(-100000)).toMatchObject([{ id: p.id, emailed: false, date: "2026-12-09", status: "done", splits: [{ category: "material" }] }]);
+    expect(await load(file)).toEqual({ added: 0, duplicates: 2 });
+    // Removing that upload puts the emailed payment back to waiting, still explained.
+    const up = (await s.imports(d, A)).find((i) => i.new_count === 1)!; expect(up.used).toBe(false);
+    await s.undoImport(d, A, up.id);
+    expect(await of(-100000)).toMatchObject([{ id: p.id, emailed: true, status: "done" }]); expect(await of(-7000)).toEqual([]);
+    expect(await load(file)).toEqual({ added: 1, duplicates: 1 });
+  });
+  it("knows a late email whose payment is already on the statement", async () => {
+    await load("11/12/2026,UPI-Z-z.shop@ybl-HDFC0001-633333333333-UPI,250,");
+    expect(await send(upi("250.00", "z.shop@ybl", "633333333333", "11-12-26"))).toBe("known"); expect(await of(-25000)).toHaveLength(1);
+  });
+  it("keeps two equal payments apart and matches each to its own", async () => {
+    await send(upi("300.00", "one@ybl", "644444444441", "12-12-26")); await send(upi("300.00", "two@ybl", "644444444442", "12-12-26"));
+    const ids = Object.fromEntries((await of(-30000)).map((t) => [t.ref, t.id])); expect(Object.keys(ids)).toHaveLength(2);
+    expect(await load("12/12/2026,UPI-B-two@ybl-H-644444444442-UPI,300,\n12/12/2026,UPI-A-one@ybl-H-644444444441-UPI,300,")).toEqual({ added: 0, duplicates: 2 });
+    for (const t of await of(-30000)) expect(t.description).toContain(t.id === ids["644444444441"] ? "one@ybl" : "two@ybl");
+  });
+  it("adds a genuine second payment of the same amount", async () => {
+    await send(upi("80.00", "tea@ybl", "655555555551", "13-12-26"));
+    expect(await load("13/12/2026,UPI-T-tea@ybl-H-655555555551-UPI,80,\n13/12/2026,UPI-T-tea@ybl-H-655555555552-UPI,80,")).toEqual({ added: 1, duplicates: 1 });
+  });
+  it("points out an emailed payment that a newer statement does not show", async () => {
+    await send(upi("640.00", "gone@ybl", "666666666661", "14-12-26")); expect((await of(-64000))[0].stray).toBe(false);
+    await load("18/12/2026,UPI-Q-q@ybl-H-677777777777-UPI,55,");
+    const [t] = await of(-64000); expect(t.stray).toBe(true);
+    await expect(m.removeStray(d, A, (await of(-5500))[0].id)).rejects.toThrow(/on a bank statement/);
+    await expect(m.removeStray(d, B, t.id)).rejects.toThrow();
+    await m.removeStray(d, A, t.id); expect(await of(-64000)).toEqual([]);
+  });
+  it("holds emails for an unknown account until it is added", async () => {
+    expect(await send(upi("77.00", "w@ybl", "688888888888", "15-12-26", "9876"))).toBe("no_account"); expect(await of(-7700)).toEqual([]);
+    await s.addAccount(d, A, "SBI 9876"); expect(await m.placeWaiting(d, A)).toBe(1); expect(await of(-7700)).toMatchObject([{ account: "SBI 9876" }]);
+  });
+  it("remembers the vendor across email and statement", async () => {
+    await send(upi("91.00", "shop@ybl", "699999999999", "16-12-26")); expect((await of(-9100))[0].suggestion).toMatchObject({ category: "material", siteId: site });
+  });
+  it("keeps the code safe and firms apart", async () => {
+    const code = await m.newMailCode(d, A); expect(await m.mailOwner(d, code)).toMatchObject({ firmId: A.firmId }); expect(await m.mailOwner(d, code.slice(0, -1) + (code.endsWith("A") ? "B" : "A"))).toBeNull();
+    const next = await m.newMailCode(d, A); expect(await m.mailOwner(d, code)).toBeNull(); expect(await m.mailOwner(d, next)).not.toBeNull();
+    const sup: s.Actor = { id: await addPerson(d, A, "supervisor", "S", `ms${Date.now()}@x.in`, "long-password"), firmId: A.firmId, role: "supervisor" };
+    await expect(m.newMailCode(d, sup)).rejects.toThrow(); await expect(m.mails(d, sup)).rejects.toThrow(); await expect(m.pasteMail(d, sup, upi("5", "a@ybl", "612121212121"))).rejects.toThrow();
+    expect(await m.mails(d, B)).toEqual([]);
+    expect(await m.receive(d, A, { ...(await readMail(raw({ auth: [] }))) })).toBe("refused");
+    await m.stopMail(d, A); expect(await m.mailOwner(d, next)).toBeNull();
+  });
+});

@@ -4,7 +4,7 @@ import { CASH_CATEGORIES } from "@/lib/categories";
 import type { Bill } from "@/lib/cash";
 import { inr, parsePaise } from "@/lib/money";
 import { cashAction, draftAction } from "../actions";
-import { newKey, shrink } from "../client";
+import { newKey, shrink, toWav } from "../client";
 import { Button, Field, Notice } from "../ui/basics";
 import { Chips, FileField, safely } from "../ui/form";
 import { Icon } from "../ui/icons";
@@ -20,14 +20,16 @@ export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site
   const cats = CASH_CATEGORIES.filter((c) => office || c.effect === "spend"), cat = cats.find((c) => c.key === v.category);
   const fits = office ? bills.filter((b) => b.kind === "payable" && b.siteId === v.site && cat?.site) : [];
 
-  const draft = (f: FormData) => read(async () => {
+  const draft = (words: string | Blob) => read(async () => {
     setError("");
+    const f = new FormData();
+    if (typeof words === "string") f.set("text", words); else try { f.set("audio", await toWav(words)); } catch { return setError("That recording could not be used. Try again, or type it."); }
     const r = await safely(() => draftAction(f));
     if ("error" in r) return setError(r.error);
     setWords(r.text); setFilled(true);
     setV((x) => ({ ...x, amount: r.draft.amount ? String(r.draft.amount / 100) : x.amount, category: r.draft.category ?? x.category, site: r.draft.siteId ?? x.site, note: r.draft.note, bill: 0 }));
   });
-  const typed = () => { const f = new FormData(); f.set("text", words); draft(f); };
+  const typed = () => draft(words);
   const record = async () => {
     if (recording) return rec.current?.stop();
     try {
@@ -36,7 +38,7 @@ export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site
       m.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       m.onstop = () => {
         stream.getTracks().forEach((t) => t.stop()); setRecording(false);
-        const f = new FormData(); f.set("audio", new File(parts, "voice", { type: m.mimeType.split(";")[0] || "audio/webm" })); draft(f);
+        draft(new Blob(parts, { type: m.mimeType }));
       };
       m.start(); setRecording(true); setError("");
       setTimeout(() => m.state === "recording" && m.stop(), 30000);

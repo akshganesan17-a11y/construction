@@ -1,6 +1,6 @@
 # Site Money
 
-Every payment explained, site by site: bank payments, supervisor cash, unpaid bills and what each site is likely to make. The plan is in `../Plan v2 - self-funded build plan.md`. To put it online, see `DEPLOY.md`.
+Every payment explained, site by site: bank payments, supervisor cash, unpaid bills and what each site is likely to make. The plan is in `../Plan v2 - self-funded build plan.md`. To show it to someone on a laptop, see `DEMO.md`. For payments from bank emails, `MAIL.md`. To put it online, `DEPLOY.md`.
 
 ## Try it
 
@@ -17,16 +17,18 @@ Owner: `demo@example.com`. Supervisor: `9000000001`. Password for both: `demo-pa
 ## What it does
 
 - **Statements:** Excel, CSV and PDF, including PDFs with a password. Refuses a file whose balance does not add up. Skips payments it already has, and warns about possible double payments.
+- **Bank emails:** payments appear when the bank emails, and the next statement confirms them.
 - **Site cash:** money given to supervisors, what they spent, bill photos, requests for more, and the balance they should hold. The owner or accountant accepts each expense before it counts.
 - **Supervisors** sign in with a mobile number and see only their own entries.
 - **Say or type** an expense in English, Tamil, Hindi or a mix. It fills the form; nothing is saved until the person checks it.
-- **Bills:** what you owe and what clients owe. Pick the bill when explaining its payment so it is not counted twice.
+- **Local or online AI:** set `AI_PROVIDER` to `ollama` or `groq`. It fills forms from speech and bill photos; it never reads statements or bank emails.
+- **Bills:** a photo can fill in the details. What you owe and what clients owe. Pick the bill when explaining its payment so it is not counted twice.
 - **Sites:** cost so far, budget used, and an estimated margin that appears only when the figures are complete.
 - **Report:** weekly summary, WhatsApp text and Excel export. **Password reset** by the owner, or a recovery code for the owner.
 
 ## Limits
 
-- Not yet tried with a real bank statement or real voice recordings. PDF layouts differ between banks; scanned PDFs cannot be read.
+- Not yet tried with a real bank statement or real bank emails. Each bank words its emails differently, so some will need fixes. PDF layouts differ between banks; scanned PDFs cannot be read.
 - No WhatsApp bot, Tally import, attendance, purchase orders, GST matching or payouts.
 - A payment not matched to its bill counts twice in a site's cost until it is matched.
 - Margin leaves out office costs and tax, and is only as good as the "cost left to finish" estimate.

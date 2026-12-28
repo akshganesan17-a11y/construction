@@ -8,7 +8,10 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "check-ai": "tsx scripts/check-ai.ts",
+    "mail": "tsx scripts/mail.ts",
+    "demo-mail": "tsx scripts/demo-mail.ts"
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",
@@ -16,6 +19,7 @@
     "@fontsource-variable/anek-tamil": "^6.0.0",
     "next": "^16.5.3",
     "pg": "^8.23.1",
+    "postal-mime": "^4.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "unpdf": "^3.1.0"
@@ -25,6 +29,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "imapflow": "^2.15.2",
     "tsx": "^4.23.16",
     "typescript": "5.9",
     "vitest": "^5.1.2"

@@ -4,11 +4,11 @@ import { CATEGORIES, category } from "@/lib/categories";
 import { inr } from "@/lib/money";
 import type { Txn } from "@/lib/service";
 import type { Bill } from "@/lib/cash";
-import { explainAction, flagAction } from "../actions";
+import { explainAction, flagAction, removeStrayAction } from "../actions";
 import { Button, Facts, Field, Notice, RowBody } from "../ui/basics";
-import { Chips, safely } from "../ui/form";
+import { Chips, Form, safely } from "../ui/form";
 import { Icon } from "../ui/icons";
-import { Sheet } from "../ui/sheet";
+import { Sheet, SheetButton } from "../ui/sheet";
 import { join, nice, shortDay } from "../ui/text";
 import { useToast } from "../ui/toast";
 
@@ -41,8 +41,8 @@ export function PaymentList({ list, queue, ...shared }: { list: Txn[]; queue?: b
     const s = t.status === "open" ? t.suggestion : null;
     // With an open bill at that site, ask instead of offering one tap, so the bill is not counted again.
     const bill = !!s && fits(shared.bills, { ...blank, ...s, amount: "" }).length > 0;
-    const body = <RowBody more={!t.hidden} title={who(t)} meta={join(shortDay(t.date), t.status === "done" ? t.splits.map((x) => label(x)).join(" + ") : bill && "Has a bill open")} end={<span className={t.amount > 0 ? "in" : ""}>{t.amount > 0 && "+"}{inr(Math.abs(t.amount))}</span>}
-      pill={t.flagged ? "Not yours" : t.status === "open" && t.twin ? "Paid twice?" : !queue && t.status === "open" && "To explain"} tone={t.flagged ? "error" : "warning"} />;
+    const body = <RowBody more={!t.hidden} title={who(t)} meta={join(shortDay(t.date), t.status === "done" ? t.splits.map((x) => label(x)).join(" + ") : bill && "Has a bill open", t.emailed && !t.stray && "From email")} end={<span className={t.amount > 0 ? "in" : ""}>{t.amount > 0 && "+"}{inr(Math.abs(t.amount))}</span>}
+      pill={t.flagged ? "Not yours" : t.stray ? "Not on statement" : t.status === "open" && t.twin ? "Paid twice?" : !queue && t.status === "open" && "To explain"} tone={t.flagged ? "error" : "warning"} />;
     return <li key={t.id} className={gone.includes(t.id) ? "gone" : ""}>{t.hidden ? <div className="row">{body}</div> : <button type="button" className="row" onClick={() => setAt(t.id)}>{body}</button>}
       {s && !bill && !t.flagged && <div className="ask"><p>Same as last time? <b>{label(s)}</b></p><Button onClick={() => yes(t)}>Yes, same</Button></div>}</li>;
   })}</ul>
@@ -61,6 +61,8 @@ function Explain({ t, sites, owner, people, bills, next, onSkip, onDone }: { t: 
   const need = parts.map((p) => { const c = category(p.category); return !c ? "Choose what it was for" : c.site && !p.siteId ? "Choose a site" : c.person && !p.personId ? "Choose a supervisor" : ""; }).find(Boolean);
   return <>
     {t.flagged && <Notice tone="error">You marked this as not yours. Check with your bank if nobody in the firm made it.</Notice>}
+    {t.stray && <Notice tone="warning">This came from a bank email, but your newer statement does not show it. If it was cancelled, or is listed again on another date, remove it.</Notice>}
+    {t.stray && <SheetButton variant="text" label="Remove this payment" title="Remove this payment?" sub={`${inr(Math.abs(t.amount))} and its explanation will be removed.`}><Form action={removeStrayAction} variant="danger" button="Remove payment" busy="Removing…"><input type="hidden" name="id" value={t.id} /></Form></SheetButton>}
     {t.status === "open" && t.twin && <Notice tone="warning">The same amount went to them on {shortDay(t.twin)}. Check it was not paid twice.</Notice>}
     {parts.map((p, i) => {
       const c = category(p.category), open = fits(bills, p);

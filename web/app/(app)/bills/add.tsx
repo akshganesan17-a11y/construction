@@ -1,13 +1,32 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { COSTS } from "@/lib/categories";
-import { billAction } from "../../actions";
-import { Field } from "../../ui/basics";
-import { FileField, Form } from "../../ui/form";
-export function AddBill({ sites, today }: { sites: { id: number; name: string }[]; today: string }) {
+import { billAction, scanAction } from "../../actions";
+import { shrink } from "../../client";
+import { Field, Notice } from "../../ui/basics";
+import { FileField, Form, safely } from "../../ui/form";
+export function AddBill({ sites, today, scan }: { sites: { id: number; name: string }[]; today: string; scan: boolean }) {
   const [kind, setKind] = useState("payable"), pay = kind === "payable";
+  const [reading, read] = useTransition(), [said, setSaid] = useState<{ tone: "warning" | "error"; text: string } | null>(null), hidden = useRef<HTMLInputElement>(null), latest = useRef<File | null>(null);
+  /** Fills only what is still empty, so nothing typed is lost. */
+  const fill = (photo: File | null) => {
+    latest.current = photo; setSaid(null);
+    if (photo && scan && pay) read(async () => {
+      const f = new FormData();
+      try { f.set("photo", await shrink(photo), "bill.jpg"); } catch (e) { return setSaid({ tone: "error", text: (e as Error).message }); }
+      const r = await safely(() => scanAction(f)), form = hidden.current?.form;
+      if (latest.current !== photo || !form) return; // another photo was chosen meanwhile
+      if ("error" in r) return setSaid({ tone: "error", text: r.error });
+      const put = (name: string, v: string, empty = "") => { const el = form.elements.namedItem(name) as HTMLInputElement; if (v && el.value === empty) el.value = v; };
+      put("party", r.party); put("amount", r.amount ? String(r.amount / 100) : ""); put("billNo", r.billNo); put("date", r.date, today);
+      setSaid({ tone: "warning", text: "Check the name, amount and date against the bill before you add it." });
+    });
+  };
+  const photo = <FileField name="photo" label={scan && pay ? "Take a photo to fill this in" : "Add bill photo"} accept="image/*" camera onPick={fill} />;
   return <><div className="tabs" role="group" aria-label="Kind of bill">{[["payable", "I have to pay"], ["receivable", "Client owes me"]].map(([k, l]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}</div>
-    <Form send={billAction} button="Add bill" done="Bill added"><input type="hidden" name="kind" value={kind} /><Field label={pay ? "Who do you owe?" : "Client"}><input name="party" required /></Field><Field label="Amount ₹, including GST"><input name="amount" inputMode="decimal" required /></Field>
+    <Form send={billAction} button="Add bill" done="Bill added"><input ref={hidden} type="hidden" name="kind" value={kind} />{scan && photo}
+      <div role="status">{reading ? <Notice tone="info">Reading the bill… You can keep typing.</Notice> : said && <Notice tone={said.tone}>{said.text}</Notice>}</div>
+      <Field label={pay ? "Who do you owe?" : "Client"}><input name="party" maxLength={80} required /></Field><Field label="Amount ₹, including GST"><input name="amount" inputMode="decimal" required /></Field>
       <Field label="Site"><select name="site" required>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>{pay && <Field label="For"><select name="category" defaultValue="material">{COSTS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>}
-      <div className="grid"><Field label="Bill date"><input type="date" name="date" defaultValue={today} max={today} required /></Field><Field label="Due date"><input type="date" name="due" /></Field></div><Field label="Bill number (optional)"><input name="billNo" maxLength={40} /></Field><FileField name="photo" label="Add bill photo" accept="image/*" camera /></Form></>;
+      <div className="grid"><Field label="Bill date"><input type="date" name="date" defaultValue={today} max={today} required /></Field><Field label="Due date"><input type="date" name="due" /></Field></div><Field label="Bill number (optional)"><input name="billNo" maxLength={40} /></Field>{!scan && photo}</Form></>;
 }

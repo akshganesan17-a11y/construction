@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import * as auth from "@/lib/auth";
 import * as svc from "@/lib/service";
 import * as cash from "@/lib/cash";
-import { hear, understand } from "@/lib/ai";
+import { hear, readBill, understand, type BillDraft } from "@/lib/ai";
+import * as mail from "@/lib/mail";
 import { readPdf } from "@/lib/pdf";
 import type { Draft } from "@/lib/entry";
 import { COOKIE, requireUser } from "@/lib/session";
@@ -104,7 +105,23 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
 }
 
 export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
-export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return "Account added"; }); }
+export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); const n = await mail.placeWaiting(await db(), u); return n ? `Account added, with ${n} ${n === 1 ? "payment" : "payments"} from email` : "Account added"; }); }
+
+/** Reads a bill photo into a draft. Nothing is saved here. */
+export async function scanAction(f: FormData): Promise<{ error: string } | BillDraft> {
+  const u = await requireUser(), p = f.get("photo");
+  try {
+    if (!(p instanceof File) || !p.size || p.size > 1_500_000) return { error: "That photo could not be read. Try another one." };
+    return await readBill(await db(), u, new Uint8Array(await p.arrayBuffer()), cash.today());
+  } catch (e) { if (e instanceof svc.UserError) return { error: e.message }; throw e; }
+}
+export async function mailCodeAction(): Promise<State> { const u = await requireUser(); return attempt(async () => `Your code is ${await mail.newMailCode(await db(), u)}`); }
+export async function stopMailAction(): Promise<State> { const u = await requireUser(); return attempt(async () => { await mail.stopMail(await db(), u); return "Bank emails disconnected"; }); }
+export async function pasteMailAction(_: State, f: FormData): Promise<State> {
+  const u = await requireUser();
+  return attempt(async () => ({ added: "Payment added", known: "That payment is already here", no_account: "Read. Now add that bank account", unread: "Saved, but not all of it could be read", ignored: "", refused: "" })[await mail.pasteMail(await db(), u, text(f, "text"))]);
+}
+export async function removeStrayAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await mail.removeStray(await db(), u, id(f, "id") ?? 0); return "Payment removed"; }); }
 export async function addPersonAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await auth.addPerson(await db(), u, text(f, "role"), text(f, "name"), text(f, "email"), text(f, "password")); return "Added. Give them their sign-in and password."; }); }
 export async function resetForAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await auth.resetFor(await db(), u, id(f, "id") ?? 0, text(f, "password")); return "New password set. Give it to them."; }); }
 export async function siteActiveAction(f: FormData) { const u = await requireUser(); await svc.setSiteActive(await db(), u, Number(f.get("id")), f.get("active") === "1"); revalidatePath("/", "layout"); }
