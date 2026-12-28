@@ -7,7 +7,7 @@ import { KNOWN, known as asKnown, pair } from "./mail";
 /** Every function takes the signed-in user and only ever touches that user's firm. */
 export type Actor = { id: number; firmId: number; role: "owner" | "accountant" | "supervisor" };
 export class UserError extends Error {}
-export type Split = { category: string; siteId: number | null; amount: number; personId?: number | null; billId?: number | null };
+export type Split = { category: string; siteId: number | null; amount: number; personId?: number | null; billId?: number | null; /** A saved subcontractor, or a new name to save. */ subId?: number | null; subName?: string };
 
 /** Supervisors may only use the functions in cash.ts that are written for them. */
 export function office(a: Actor) { if (a.role !== "owner" && a.role !== "accountant") throw new UserError("Only the owner or accountant can do this."); }
@@ -113,8 +113,8 @@ export const imports = (d: Db, a: Actor) => (office(a), d.q(
 export type Txn = {
   id: number; date: string; amount: number; description: string; ref: string; party: string; account: string;
   status: "open" | "done"; flagged: boolean; note: string; hidden: boolean;
-  splits: { category: string; siteId: number | null; site: string | null; amount: number; personId: number | null; person: string | null; billId: number | null }[];
-  suggestion: { category: string; siteId: number | null; site: string | null; personId: number | null; person: string | null; times: number } | null;
+  splits: { category: string; siteId: number | null; site: string | null; amount: number; personId: number | null; person: string | null; billId: number | null; subId: number | null; sub: string | null }[];
+  suggestion: { category: string; siteId: number | null; site: string | null; personId: number | null; person: string | null; subId: number | null; sub: string | null; times: number } | null;
   /** Date of another payment of the same amount to the same party within a week. */
   twin: string | null;
   /** Known only from a bank email so far. `stray`: a newer statement is in, and it was not on it. */
@@ -133,16 +133,16 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
   office(a);
   const rows = await d.q(
     `select t.id, to_char(t.txn_date,'YYYY-MM-DD') as date, t.amount, t.description, t.ref, t.party, b.name as account, t.status, t.flagged, t.note,
-       coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id) order by l.id)
-         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id where l.txn_id=t.id), '[]') as splits,
+       coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id, 'subId', l.sub_id, 'sub', sc.name) order by l.id)
+         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id left join subcontractor sc on sc.id=l.sub_id where l.txn_id=t.id), '[]') as splits,
        case when t.status='open' and r.category is not null and (r.site_id is null or rs.active) and (r.person_id is null or rp.active)
-         then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'times', r.times) end as suggestion,
+         then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'subId', r.sub_id, 'sub', rc.name, 'times', r.times) end as suggestion,
        (select to_char(max(w.txn_date),'YYYY-MM-DD') from bank_txn w where w.firm_id=t.firm_id and w.id<>t.id and t.amount<0 and w.amount=t.amount
          and t.party_key<>'' and w.party_key=t.party_key and w.txn_date between t.txn_date-7 and t.txn_date+7) as twin,
        t.import_id is null as emailed, t.import_id is null and exists (select 1 from bank_txn w where w.account_id=t.account_id and w.import_id is not null and w.txn_date>t.txn_date+1) as stray
      from bank_txn t join bank_account b on b.id=t.account_id
      left join vendor_rule r on r.firm_id=t.firm_id and r.party_key=t.party_key and t.party_key<>'' and r.direction = case when t.amount<0 then 'out' else 'in' end
-     left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id
+     left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id left join subcontractor rc on rc.id=r.sub_id
      where t.firm_id=$1 and ($2::text is null or t.status=$2) and ($3::date is null or t.txn_date>=$3) and ($4::date is null or t.txn_date<=$4)
        and ($5::bigint is null or exists (select 1 from allocation l where l.txn_id=t.id and l.site_id=$5))
      order by t.txn_date desc, t.account_id, t.seq desc limit $6`,
@@ -155,6 +155,40 @@ export async function openCount(d: Db, a: Actor) {
   const [r] = await d.q("select count(*)::int as n, coalesce(sum(abs(amount)),0) as v, count(*) filter (where flagged)::int as f from bank_txn where firm_id=$1 and status='open'", [a.firmId]);
   return { count: r.n as number, value: Number(r.v), flagged: r.f as number };
 }
+
+/** Names are matched without regard to capitals or extra spaces, so the same firm is not saved twice. */
+async function saveSub(q: Sql, a: Actor, name: string) {
+  const n = named(name.replace(/\s+/g, " "), "subcontractor");
+  const [made] = await q("insert into subcontractor (firm_id, name) values ($1,$2) on conflict do nothing returning id", [a.firmId, n]);
+  if (made) { await log(q, a, "Added subcontractor", n); return { id: Number(made.id), made: true }; }
+  return { id: Number((await q("select id from subcontractor where firm_id=$1 and lower(name)=lower($2)", [a.firmId, n]))[0].id), made: false };
+}
+async function findSub(q: Sql, a: Actor, s: Split) {
+  if (s.subName?.trim()) return (await saveSub(q, a, s.subName)).id;
+  if (!s.subId) return null;
+  if (!(await q("select 1 from subcontractor where firm_id=$1 and id=$2", [a.firmId, s.subId])).length) throw new UserError("Choose a subcontractor from the list.");
+  return s.subId;
+}
+export async function addSub(d: Db, a: Actor, name: string) {
+  office(a);
+  if (!(await d.tx((q) => saveSub(q, a, name))).made) throw new UserError("You already have a subcontractor with that name.");
+}
+export async function renameSub(d: Db, a: Actor, id: number, name: string) {
+  office(a);
+  const n = named(name.replace(/\s+/g, " "), "subcontractor");
+  await d.tx(async (q) => {
+    const [old] = await q("select name from subcontractor where firm_id=$1 and id=$2 for update", [a.firmId, id]);
+    if (!old) throw new UserError("Choose a subcontractor from the list.");
+    if ((await q("select 1 from subcontractor where firm_id=$1 and lower(name)=lower($2) and id<>$3", [a.firmId, n, id])).length) throw new UserError("You already have a subcontractor with that name.");
+    if (old.name === n) return;
+    await q("update subcontractor set name=$3 where firm_id=$1 and id=$2", [a.firmId, id, n]);
+    await log(q, a, "Renamed subcontractor", `${old.name} to ${n}`);
+  });
+}
+export type Sub = { id: number; name: string; paid: number };
+/** The ones paid most recently come first. `paid` is from the bank only. */
+export const subs = async (d: Db, a: Actor): Promise<Sub[]> => (office(a), (await d.q(`select c.id, c.name, coalesce(sum(l.amount),0) as paid from subcontractor c left join allocation l on l.sub_id=c.id left join bank_txn t on t.id=l.txn_id
+  where c.firm_id=$1 group by c.id, c.name order by max(t.txn_date) desc nulls last, c.name`, [a.firmId])).map((r) => ({ id: Number(r.id), name: r.name as string, paid: Number(r.paid) })));
 
 export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], note = "") {
   office(a);
@@ -184,18 +218,19 @@ export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], n
       if (ok.length !== ids.length) throw new UserError("Choose a site from the list.");
     }
     for (const s of splits) if (s.personId) await checkSupervisor(q, a, s.personId);
+    for (const s of splits) s.subId = s.category === "subcontractor" ? await findSub(q, a, s) : null;
     await q("delete from allocation where firm_id=$1 and txn_id=$2", [a.firmId, txnId]);
     for (const s of splits) {
       if (s.billId) await checkBill(q, a, s.billId, s.category, s.siteId, s.amount);
-      await q("insert into allocation (firm_id, txn_id, site_id, category, amount, person_id, bill_id) values ($1,$2,$3,$4,$5,$6,$7)", [a.firmId, txnId, s.siteId, s.category, s.amount, s.personId ?? null, s.billId ?? null]);
+      await q("insert into allocation (firm_id, txn_id, site_id, category, amount, person_id, bill_id, sub_id) values ($1,$2,$3,$4,$5,$6,$7,$8)", [a.firmId, txnId, s.siteId, s.category, s.amount, s.personId ?? null, s.billId ?? null, s.subId]);
     }
     await q("update bank_txn set status='done', flagged=false, note=$3 where firm_id=$1 and id=$2", [a.firmId, txnId, note.trim().slice(0, 300)]);
     // Learn only from whole payments. Personal ones are not learnt, so they never show up as a suggestion to others.
     if (splits.length === 1 && t.party_key && splits[0].category !== "personal") await q(
-      `insert into vendor_rule (firm_id, party_key, direction, category, site_id, person_id) values ($1,$2,$3,$4,$5,$6)
-       on conflict (firm_id, party_key, direction) do update set category=excluded.category, site_id=excluded.site_id, person_id=excluded.person_id,
-         times = case when vendor_rule.category=excluded.category and vendor_rule.person_id is not distinct from excluded.person_id and vendor_rule.site_id is not distinct from excluded.site_id then vendor_rule.times+1 else 1 end`,
-      [a.firmId, t.party_key, dir, splits[0].category, splits[0].siteId, splits[0].personId ?? null]);
+      `insert into vendor_rule (firm_id, party_key, direction, category, site_id, person_id, sub_id) values ($1,$2,$3,$4,$5,$6,$7)
+       on conflict (firm_id, party_key, direction) do update set category=excluded.category, site_id=excluded.site_id, person_id=excluded.person_id, sub_id=excluded.sub_id,
+         times = case when vendor_rule.category=excluded.category and vendor_rule.person_id is not distinct from excluded.person_id and vendor_rule.sub_id is not distinct from excluded.sub_id and vendor_rule.site_id is not distinct from excluded.site_id then vendor_rule.times+1 else 1 end`,
+      [a.firmId, t.party_key, dir, splits[0].category, splits[0].siteId, splits[0].personId ?? null, splits[0].subId]);
     const detail = splits.some((s) => s.category === "personal") || before.some((b) => b.category === "personal") ? "Private"
       : splits.map((s) => `${category(s.category)!.label} ${inr(s.amount)}`).join(", ");
     await log(q, a, t.status === "done" ? "Changed explanation" : "Explained payment", detail, txnId);

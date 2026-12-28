@@ -66,7 +66,7 @@ export async function paymentArrived(d: Db, a: Actor, mailAt: Date, now = new Da
   const open = await transactions(d, a, { status: "open", limit: 200 }), t = open.find((x) => x.id === Number(m?.id));
   if (!t) return 0;
   const who = name(t.party), s = t.suggestion, more = open.length - 1;
-  const ask = t.twin ? "The same amount went to them this week. Paid twice?" : s ? `${[category(s.category)!.label, s.site, s.person].filter(Boolean).join(", ")} again?` : t.amount < 0 ? "What was it for?" : "What is this money?";
+  const ask = t.twin ? "The same amount went to them this week. Paid twice?" : s ? `${[category(s.category)!.label, s.site, s.person, s.sub].filter(Boolean).join(", ")} again?` : t.amount < 0 ? "What was it for?" : "What is this money?";
   return notify(d, a.firmId, { title: t.amount < 0 ? `${inr(-t.amount)} paid${who && ` to ${who}`}` : `${inr(t.amount)} received${who && ` from ${who}`}`, body: ask + (more ? ` ${more} more to explain.` : ""), url: `/explain?pay=${t.id}`, tag: "payment" }, undefined, send);
 }
 /** Once a day, in the evening only, so calling it again does nothing. */

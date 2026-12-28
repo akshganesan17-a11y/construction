@@ -36,8 +36,8 @@ export function Form({ action, send, button, busy: wait = "Saving…", done, kee
     {children}{state?.error && <Notice tone="error">{state.error}</Notice>}{state?.ok && <Notice tone="success">{state.ok}</Notice>}
     <div className="sheet-foot"><Button type="submit" variant={variant} busy={busy}>{busy ? wait : button}</Button></div></form>;
 }
-export function Chips<T extends string | number>({ label, items, value, onPick, more }: { label: string; items: { id: T; text: string }[]; value: T | null; onPick: (id: T) => void; more?: () => void }) {
-  return <fieldset className="chips"><legend>{label}</legend><div>{items.map((c) => <button type="button" key={c.id} aria-pressed={value === c.id} onClick={() => onPick(c.id)}>{c.text}</button>)}{more && <button type="button" className="chip-more" onClick={more}>More</button>}</div></fieldset>;
+export function Chips<T extends string | number>({ label, items, value, onPick, more, moreText = "More" }: { label: string; items: { id: T; text: string }[]; value: T | null; onPick: (id: T) => void; more?: () => void; moreText?: string }) {
+  return <fieldset className="chips"><legend>{label}</legend><div>{items.map((c) => <button type="button" key={c.id} aria-pressed={value === c.id} onClick={() => onPick(c.id)}>{c.text}</button>)}{more && <button type="button" className="chip-more" onClick={more}>{moreText}</button>}</div></fieldset>;
 }
 /** A file button that shows what was chosen. */
 export function FileField({ name, label, accept, hint, camera, required, onPick }: { name?: string; label: string; accept: string; hint?: ReactNode; camera?: boolean; required?: boolean; onPick?: (f: File | null) => void }) {

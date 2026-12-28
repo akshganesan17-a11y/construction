@@ -110,6 +110,8 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
 }
 
 export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
+export async function addSubAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSub(await db(), u, text(f, "name")); return "Subcontractor added"; }); }
+export async function renameSubAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => svc.renameSub(await db(), u, Number(f.get("id")), text(f, "name"))); }
 /** Emails that were waiting for these digits come in at once. */
 const placed = async (u: svc.Actor, said: string) => { const n = await mail.placeWaiting(await db(), u); return n ? `${said}, with ${n} ${n === 1 ? "payment" : "payments"} from email` : said; };
 export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }
@@ -180,12 +182,12 @@ export async function uploadAction(f: FormData): Promise<UploadState> {
   }
 }
 
-export async function explainAction(id: number, parts: { category: string; siteId: number | null; personId?: number | null; billId?: number | null; amount: string | number }[], note: string): Promise<State> {
+export async function explainAction(id: number, parts: { category: string; siteId: number | null; personId?: number | null; billId?: number | null; subId?: number | null; subName?: string; amount: string | number }[], note: string): Promise<State> {
   const u = await requireUser();
   return attempt(async () => {
     if (!Array.isArray(parts)) throw new svc.UserError("Choose what this payment was for.");
     // Strings are rupees typed by the user; numbers are exact paise.
-    const splits = parts.map((p) => ({ category: String(p.category), siteId: p.siteId ? Number(p.siteId) : null, personId: p.personId ? Number(p.personId) : null, billId: p.billId ? Number(p.billId) : null, amount: typeof p.amount === "number" ? p.amount : parsePaise(p.amount) ?? 0 }));
+    const splits = parts.map((p) => ({ category: String(p.category), siteId: p.siteId ? Number(p.siteId) : null, personId: p.personId ? Number(p.personId) : null, billId: p.billId ? Number(p.billId) : null, subId: p.subId ? Number(p.subId) : null, subName: String(p.subName ?? "").slice(0, 200), amount: typeof p.amount === "number" ? p.amount : parsePaise(p.amount) ?? 0 }));
     await svc.explain(await db(), u, Number(id), splits, String(note ?? ""));
   });
 }
