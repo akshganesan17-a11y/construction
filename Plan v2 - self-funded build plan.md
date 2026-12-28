@@ -136,9 +136,9 @@ At 69 firms and 2 hours each, support takes about 138 hours a month, close to on
 
 ## 10. Next step
 
-Build release 1 with made-up sample data, while you line up the first five contractors.
+Start city: **Chennai**. Release 1 is built and tested with made-up data (see `web/README.md`). It has not yet been tried with a real bank statement.
 
-**Needed from you:** the city, the bank statement formats your first contractors use, and an anonymised sample if one is available.
+**Needed from you:** meet the first five contractors, and get one real Excel or CSV statement from each, with their consent.
 
 ## Sources and unknowns
 
