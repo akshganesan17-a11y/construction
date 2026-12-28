@@ -5,6 +5,7 @@ import type { Bill } from "@/lib/cash";
 import { inr } from "@/lib/money";
 import { cashAction, draftAction, type State } from "../actions";
 import { newKey, shrink } from "../client";
+import { Icon } from "../icons";
 
 type Site = { id: number; name: string };
 export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site[]; today: string; voice: boolean; office?: boolean; bills?: Bill[] }) {
@@ -52,7 +53,7 @@ export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site
       <h2>Add cash spent</h2>
       <label>Say it in your own words<textarea rows={2} value={words} onChange={(e) => setWords(e.target.value)} placeholder="Velachery ku cement 4,200" /></label>
       <div className="row">
-        {voice && <button type="button" className={recording ? "rec" : ""} disabled={busy} onClick={record}>{recording ? "Stop recording" : "Speak"}</button>}
+        {voice && <button type="button" className={recording ? "rec" : "speak"} disabled={busy} onClick={record}><Icon name="mic" />{recording ? "Stop recording" : "Speak"}</button>}
         <button type="button" disabled={busy || recording || !words.trim()} onClick={() => { const f = new FormData(); f.set("text", words); draft(f); }}>{busy ? "Please wait…" : "Fill the form"}</button>
       </div>
       {filled && <p className="msg warn">Check the amount and site before saving.</p>}

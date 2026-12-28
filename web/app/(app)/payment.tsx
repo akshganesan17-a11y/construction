@@ -11,11 +11,14 @@ type Person = { id: number; name: string; active: boolean };
 type Part = { category: string; siteId: number | null; personId: number | null; billId: number | null; amount: string };
 const blank = { category: "", siteId: null, personId: null, billId: null };
 const day = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const KEEP = /^(GST|TDS|EMI|ATM|UPI|NEFT|IMPS|RTGS|LLP|PVT)$/;
+/** Banks print names in capitals; ordinary case is easier to read. */
+const nice = (s: string) => (s === s.toUpperCase() ? s.replace(/[A-Z]+/g, (w) => (KEEP.test(w) || w.length < 2 ? w : w[0] + w.slice(1).toLowerCase())) : s);
 const rupees = (p: number) => (Math.abs(p) / 100).toFixed(2).replace(/\.00$/, "");
 
-export function Payment({ t, sites, owner, people, bills }: { t: Txn; sites: Site[]; owner: boolean; people: Person[]; bills: Bill[] }) {
+export function Payment({ t, sites, owner, people, bills, start }: { start?: boolean; t: Txn; sites: Site[]; owner: boolean; people: Person[]; bills: Bill[] }) {
   const saved = (): Part[] => t.splits.length ? t.splits.map((s) => ({ ...s, amount: rupees(s.amount) })) : [{ ...blank, amount: rupees(t.amount) }];
-  const [editing, setEditing] = useState(t.status === "open" && !t.suggestion);
+  const [editing, setEditing] = useState(!!start && t.status === "open" && !t.suggestion);
   const [parts, setParts] = useState<Part[]>(() => (t.status === "open" && t.suggestion ? [{ ...blank, ...t.suggestion, amount: rupees(t.amount) }] : saved()));
   const [note, setNote] = useState(t.note);
   const [more, setMore] = useState(false);
@@ -36,9 +39,9 @@ export function Payment({ t, sites, owner, people, bills }: { t: Txn; sites: Sit
   const oneTap = s && !fits({ ...blank, ...s, amount: "" }).length;
 
   return (
-    <article className={"pay" + (t.flagged ? " flagged" : "")}>
-      <div className="top">
-        <div><h3>{t.party}</h3><p className="meta">{day(t.date)} · {t.account}{t.description && <> · <span className="desc">{t.description}</span></>}</p></div>
+    <article className={"pay" + (t.flagged ? " flagged" : "") + (editing ? " open" : "")}>
+      <div className="top"><i className={"dot" + (out ? "" : " plus")} aria-hidden="true">{out ? "↑" : "↓"}</i>
+        <div><h3>{t.party === "Unknown" && t.description ? nice(t.description) : nice(t.party)}</h3><p className="meta">{day(t.date)} · {t.account}{t.description && <> · <span className="desc">{t.description}</span></>}</p></div>
         <p className={"amt " + (out ? "" : "in")}>{out ? "" : "+"}{inr(total)}</p>
       </div>
       {t.flagged && <p className="msg bad">Marked as not recognised. Check with your bank if nobody in the firm made this payment.</p>}
@@ -52,6 +55,7 @@ export function Payment({ t, sites, owner, people, bills }: { t: Txn; sites: Sit
         <div className="ask"><p>Same as last time: <b>{category(s.category)!.label}{s.site && `, ${s.site}`}{s.person && `, ${s.person}`}</b>?{!oneTap && " This site has a bill open."}</p>
           {oneTap && <button className="primary" disabled={busy} onClick={() => run(() => explainAction(t.id, [{ category: s.category, siteId: s.siteId, personId: s.personId, amount: total }], ""))}>Yes</button>}
           <button disabled={busy} onClick={() => setEditing(true)}>{oneTap ? "Change" : "Choose bill"}</button></div>)}
+      {t.status === "open" && !s && !editing && <button className="wide" onClick={() => setEditing(true)}>Explain</button>}
       {editing && (
         <div className="edit">
           {parts.map((p, i) => {
@@ -69,7 +73,7 @@ export function Payment({ t, sites, owner, people, bills }: { t: Txn; sites: Sit
           <div className="row">
             <button className="primary" disabled={busy || parts.some((p) => !p.category || (category(p.category)!.site && !p.siteId) || (category(p.category)!.person && !p.personId))} onClick={save}>{busy ? "Saving…" : "Save"}</button>
             <button type="button" className="link" onClick={() => setParts([...parts.map((p) => (p.category === "personal" ? { ...p, category: "" } : p)), { ...blank, amount: "" }])}>Split payment</button>
-            {(t.status === "done" || s) && <button type="button" className="link" onClick={() => setEditing(false)}>Cancel</button>}
+            <button type="button" className="link" onClick={() => setEditing(false)}>Cancel</button>
             {t.status === "open" && <button type="button" className="link danger" disabled={busy} onClick={() => go(async () => { await flagAction(t.id, !t.flagged); })}>{t.flagged ? "Remove mark" : "I don't recognise this"}</button>}
           </div>
         </div>)}
