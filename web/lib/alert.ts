@@ -59,16 +59,18 @@ export function readAlert(text: string, at: Date): Alert {
     if (!out && (/\bbeneficiary\b|\bpayee\b/i.test(near) || /\bfrom your\b/i.test(near))) { seen ||= "It is not clear if this is money in or out."; continue; }
     const accounts = [...near.matchAll(ACCOUNT)];
     const mine = accounts.find((a) => a[1]) ?? (out ? accounts.find((a) => /\bfrom\s+(?:[\w.]+\s+){0,3}$/i.test(near.slice(0, a.index))) : undefined) ?? accounts[0];
+    if (!mine && /\bcredit card\b/i.test(near)) continue; // not bank account money
     if (!mine) { seen ||= "It does not say which account."; continue; }
     const digits = mine[2].replace(/\D/g, "").slice(-4);
     const rest = near.slice(Math.min(best.index!, i - from));
     const vpa = rest.match(VPA)?.[1] ?? "";
     const pick = (re: string) => rest.match(new RegExp(re, "i"))?.[1]?.trim() ?? "";
-    const okName = (n: string) => (n && !/\d{3}/.test(n) && !/^(your|the|a\/c|acct|account|vpa|upi|hdfc bank account)\b/i.test(n) ? n : "");
+    const okName = (raw: string) => { const n = raw.replace(/^[\s(]+|[\s).]+$/g, ""); return n && !/\d{3}/.test(n) && !/^(your|the|a\/c|acct|account|vpa|upi|hdfc bank account)\b/i.test(n) ? n : ""; };
     let name = "";
-    if (vpa) { const after = rest.slice(rest.indexOf(vpa) + vpa.length); name = okName(after.match(new RegExp(`^\\s*\\(?\\s*${NAME}`, "i"))?.[1]?.trim() ?? "") || okName(after.match(/^\s*\(([^)]{2,60})\)/)?.[1] ?? ""); }
+    name = okName(pick(`\\b(?:sender|payee|paid to|received from)\\s*:\\s*${NAME}`));
+    if (!name && vpa) { const after = rest.slice(rest.indexOf(vpa) + vpa.length); name = okName(after.match(new RegExp(`^\\s*\\(?\\s*${NAME}`, "i"))?.[1]?.trim() ?? "") || okName(after.match(/^\s*\(([^)]{2,60})\)/)?.[1] ?? ""); }
     if (!name) name = okName(out ? pick(`[;,.]\\s*${NAME}\\s+credited`) || pick(`\\b(?:to|towards|at|trf to)\\s+(?!vpa|your|a\\/c|account|account)${NAME}`) : pick(`\\b(?:from|by)\\s+(?!vpa|your|a\\/c|account|neft|imps|upi|rtgs)${NAME}`));
-    const info = name || vpa ? "" : rest.match(/\binfo\s*[:-]\s*([^.;]{3,80})/i)?.[1] ?? "";
+    const info = name || vpa ? "" : rest.match(/\b(?:info\s*[:-]|on account of)\s*([^.;]{3,80})/i)?.[1] ?? "";
     const mode = rest.match(/\b(UPI|NEFT|IMPS|RTGS|NACH|ATM|cheque)\b/i)?.[1]?.toUpperCase() ?? "";
     const description = [mode, name, vpa, info].filter(Boolean).join("-") || t.slice(Math.max(0, i - 60), i + 80);
     const ref = t.slice(from, i + 500).match(/\b(?:ref(?:erence)?|utr|rrn|transaction id|txn id)\b[^\d;]{0,30}?\b([a-z]{0,8}\d{6,20})\b/i)?.[1] ?? rest.match(/\bupi\s*[:/-]\s*(\d{12})\b/i)?.[1] ?? "";
@@ -76,5 +78,6 @@ export function readAlert(text: string, at: Date): Alert {
     const p = name || vpa || info ? findParty([name, vpa, info].filter(Boolean).join("-")) : { party: "Unknown", partyKey: "" };
     return { kind: "payment", payment: { amount: out ? -amount : amount, account: digits, date: said && days >= -1 && days <= 10 ? said : got, ref: ref.toUpperCase(), description: maskNumbers(description).slice(0, 300), ...p } };
   }
+  if (!seen && /\bdebit card\b[^.]{0,80}(?:rs\.?|inr|₹)\s*[\d,]+/i.test(t) && !/\b(otp|one time password|offer|declined|failed)\b/i.test(t)) seen = "A debit card payment. The email names the card, not the account.";
   return seen ? { kind: "unread", why: seen } : { kind: "ignore" };
 }

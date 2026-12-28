@@ -15,6 +15,9 @@ describe("reading alerts", () => {
     ["Dear Customer, Your A/C XXXXX105560 has a debit by NACH of Rs 10,000.00 on 05/12/26. Avl Bal Rs 45,000.00.", -1000000, "5560", "Unknown", "", "2026-12-05"],
     ["INR 1,50,000.00 has been credited to your A/c No. XX4321 on 06/12/2026 by NEFT from LAKSHMI HOMES. UTR ICICN12345678901.", 15000000, "4321", "LAKSHMI HOMES", "ICICN12345678901", "2026-12-06"],
     ["Available balance: Rs. 99,999.00. Your a/c no. XX4321 has been debited with Rs.20,000 towards RAMESH SITE on 04-12-2026.", -2000000, "4321", "RAMESH SITE", "", "2026-12-04"],
+    ["Rs.500.00 is debited from your account ending 4321 towards VPA shop@okaxis (ANBU STORES) on 08-12-26. UPI transaction reference no.: 612345678901.", -50000, "4321", "ANBU STORES", "612345678901", "2026-12-08"],
+    ["Rs.500.00 has been successfully credited to your HDFC Bank account ending in 4321. Transaction Details: Date: 08-12-26 Sender: LAKSHMI HOMES (VPA: client@okicici) UPI Reference No.: 612345678902", 50000, "4321", "LAKSHMI HOMES", "612345678902", "2026-12-08"],
+    ["The amount credited/received is INR 2,50,000.00 in your account xxxx4321 on 08-DEC-2026 on account of NEFT Cr-ICIC0000001-LAKSHMI HOMES-STAGE 2-N700001. Balance in your account is INR 5,00,000.00", 25000000, "4321", "LAKSHMI HOMES", "", "2026-12-08"],
   ])("%s", (t, amount, account, party, ref, date) => expect(readAlert(t, at)).toMatchObject({ kind: "payment", payment: { amount, account, party, ref, date } }));
   it.each([
     "123456 is your OTP for a payment of Rs 500. Do not share it.",
@@ -23,6 +26,10 @@ describe("reading alerts", () => {
     "Get a loan of Rs 5,00,000 credited quickly!",
     "Your payment of Rs 500 from account XX4321 could not be debited.",
   ])("leaves out: %s", (t) => expect(readAlert(t, at).kind).not.toBe("payment"));
+  it("leaves out credit cards, and lists debit card payments as not read", () => {
+    expect(readAlert("Rs.500.00 is debited from your HDFC Bank RuPay Credit Card ending 8888 towards VPA shop@okaxis on 08-12-26.", at).kind).toBe("ignore");
+    expect(readAlert("Thank you for using HDFC Bank Debit Card ending 9999 for Rs 1200.00 at KAVERI HARDWARE on 08-12-2026.", at).kind).toBe("unread");
+  });
   it("does not guess when the direction is unclear", () => expect(readAlert("Rs 500.00 credited to beneficiary ANBU a/c no. XX99 from your a/c XX4321 via IMPS on 08-12-26", at).kind).toBe("unread"));
   it("does not count a failed payment", () => expect(readAlert("Rs 500.00 debited from your account XX4321 has failed and will be returned.", at).kind).not.toBe("payment"));
   it("uses the day it arrived when the date is missing or odd", () => {
