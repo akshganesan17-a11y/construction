@@ -32,3 +32,9 @@ def make(name, style, password=None, broken=False):
         c.drawString(40, 60, "This is a computer generated statement and needs no signature."); c.drawString(500, 40, f"Page {page+1} of 2"); c.showPage()
     c.save()
 make("plain.pdf", "plain"); make("wrap.pdf", "wrap"); make("locked.pdf", "plain", password="ABCD1234"); make("broken.pdf", "plain", broken=True)
+
+def email():
+    c = canvas.Canvas(os.path.join(here, "email.pdf"), pagesize=A4, invariant=1); c.setFont("Helvetica", 10)
+    for i, t in enumerate(["You have done a UPI txn. Check details!", "Example Alerts <alerts@example.bank.in>", "Dear Customer,", "Rs.40.00 is debited from your account ending 4321 towards VPA", "Q700000001@ybl (Corner tea house) on 10-08-26.", "UPI transaction reference no.: 700000000001.", "If you did not authorize this transaction, please report it immediately."]): c.drawString(60, 760 - i * 24, t)
+    c.save()
+email()

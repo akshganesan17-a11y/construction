@@ -86,10 +86,28 @@ create table push_device (
 create index push_device_i on push_device (user_id);
 alter table firm add column reminded_on date;
 `;
+const V5 = `
+create table subcontractor (id bigint generated always as identity primary key, firm_id bigint not null references firm, name text not null, unique (firm_id, id));
+create unique index subcontractor_name on subcontractor (firm_id, lower(name));
+alter table allocation add column sub_id bigint, add foreign key (firm_id, sub_id) references subcontractor (firm_id, id);
+create index allocation_sub on allocation (firm_id, sub_id) where sub_id is not null;
+alter table vendor_rule add column sub_id bigint, add foreign key (firm_id, sub_id) references subcontractor (firm_id, id);
+`;
+const V6 = `
+alter table subcontractor rename to payee;
+alter table payee add column kind text not null default 'subcontractor' check (kind in ('labour','material','subcontractor'));
+alter table payee alter column kind drop default;
+drop index subcontractor_name;
+create unique index payee_name on payee (firm_id, kind, lower(name));
+alter table allocation rename column sub_id to payee_id;
+alter table allocation add column item text not null default '', add column qty numeric(14,3) check (qty > 0), add column unit text not null default '';
+alter table vendor_rule rename column sub_id to payee_id;
+alter table vendor_rule add column item text not null default '', add column unit text not null default '';
+`;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK];

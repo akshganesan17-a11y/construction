@@ -34,11 +34,11 @@ export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bil
     ["Money in and out are bank totals. Unpaid bills are on the Bills sheet."],
   ], [32, 16, 16, 16]);
   add("Transactions", [
-    ["Date", "Bank account", "Party", "Description", "Reference", "Category", "Site", "Money out", "Money in", "Note"],
-    ...[...txns].reverse().flatMap((t) => (t.splits.length ? t.splits : [{ category: "", site: "", amount: Math.abs(t.amount) }]).map((s) => [
-      t.date, t.account, t.party, t.description, t.ref, s.category ? category(s.category)!.label : t.flagged ? "NOT RECOGNISED" : "NEEDS DETAILS", s.site ?? "",
+    ["Date", "Bank account", "Party", "Description", "Reference", "Category", "Paid to", "Details", "Quantity", "Unit", "Site", "Money out", "Money in", "Note"],
+    ...[...txns].reverse().flatMap((t) => (t.splits.length ? t.splits : [{ category: "", payee: "", item: "", qty: null, unit: "", site: "", amount: Math.abs(t.amount) }]).map((s) => [
+      t.date, t.account, t.party, t.description, t.ref, s.category ? category(s.category)!.label : t.flagged ? "NOT RECOGNISED" : "NEEDS DETAILS", s.payee ?? "", s.item, s.qty, s.unit, s.site ?? "",
       t.amount < 0 ? rs(s.amount) : null, t.amount > 0 ? rs(s.amount) : null, t.note])),
-  ], [12, 18, 26, 46, 18, 20, 18, 13, 13, 24]);
+  ], [12, 18, 26, 46, 18, 20, 24, 18, 10, 9, 18, 13, 13, 24]);
   add("Cash", [
     ["Date", "Person", "Type", "Category", "Site", "Amount", "Status", "Note"],
     ...cash.filter((c) => c.kind !== "request" && c.status !== "cancelled").reverse().map((c) => [c.date, c.person, { given: "Cash given", returned: "Cash returned", spent: "Spent", request: "" }[c.kind], c.category ? category(c.category)!.label : "", c.site ?? "", rs(c.amount), { ok: "Accepted", pending: "To check", rejected: "Sent back", cancelled: "" }[c.status], c.note]),

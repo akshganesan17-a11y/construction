@@ -110,7 +110,12 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
 }
 
 export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
-export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); const n = await mail.placeWaiting(await db(), u); return n ? `Account added, with ${n} ${n === 1 ? "payment" : "payments"} from email` : "Account added"; }); }
+export async function addPayeeAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addPayee(await db(), u, text(f, "kind"), text(f, "name")); return "Name added"; }); }
+export async function renamePayeeAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => svc.renamePayee(await db(), u, Number(f.get("id")), text(f, "name"))); }
+/** Emails that were waiting for these digits come in at once. */
+const placed = async (u: svc.Actor, said: string) => { const n = await mail.placeWaiting(await db(), u); return n ? `${said}, with ${n} ${n === 1 ? "payment" : "payments"} from email` : said; };
+export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }
+export async function renameAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.renameAccount(await db(), u, Number(f.get("id")), text(f, "name")); return placed(u, "Account saved"); }); }
 
 /** `hello`: send a first notification, so the person sees that it works. */
 export async function addDeviceAction(device: string, hello: boolean): Promise<State> {
@@ -177,12 +182,12 @@ export async function uploadAction(f: FormData): Promise<UploadState> {
   }
 }
 
-export async function explainAction(id: number, parts: { category: string; siteId: number | null; personId?: number | null; billId?: number | null; amount: string | number }[], note: string): Promise<State> {
+export async function explainAction(id: number, parts: { category: string; siteId: number | null; personId?: number | null; billId?: number | null; payee?: string | null; item?: string; qty?: string | number | null; unit?: string; amount: string | number }[], note: string): Promise<State> {
   const u = await requireUser();
   return attempt(async () => {
     if (!Array.isArray(parts)) throw new svc.UserError("Choose what this payment was for.");
     // Strings are rupees typed by the user; numbers are exact paise.
-    const splits = parts.map((p) => ({ category: String(p.category), siteId: p.siteId ? Number(p.siteId) : null, personId: p.personId ? Number(p.personId) : null, billId: p.billId ? Number(p.billId) : null, amount: typeof p.amount === "number" ? p.amount : parsePaise(p.amount) ?? 0 }));
+    const splits = parts.map((p) => ({ category: String(p.category), siteId: p.siteId ? Number(p.siteId) : null, personId: p.personId ? Number(p.personId) : null, billId: p.billId ? Number(p.billId) : null, payee: String(p.payee ?? "").slice(0, 200), item: String(p.item ?? "").slice(0, 200), qty: String(p.qty ?? "").trim() ? Number(String(p.qty).replace(/[,\s]/g, "")) : null, unit: String(p.unit ?? ""), amount: typeof p.amount === "number" ? p.amount : parsePaise(p.amount) ?? 0 }));
     await svc.explain(await db(), u, Number(id), splits, String(note ?? ""));
   });
 }

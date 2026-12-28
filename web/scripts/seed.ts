@@ -15,8 +15,8 @@ const site: Record<string, number> = {};
 for (const n of ["Velachery villa", "Tambaram flats", "Anna Nagar office"]) site[n] = await s.addSite(d, a, n);
 const acc = await s.addAccount(d, a, "Current account 4321");
 await s.importStatement(d, a, acc, "november.csv", parseStatement(readGrid(readFileSync(new URL("../samples/november.csv", import.meta.url)))));
-const by: [RegExp, string, string | null][] = [[/BALAJI/, "material", "Velachery villa"], [/MURUGAN/, "labour", "Tambaram flats"], [/KUMAR ELECT/, "subcontractor", "Anna Nagar office"], [/LAKSHMI/, "client", "Velachery villa"], [/RENT/, "office", null]];
-for (const t of await s.transactions(d, a)) { const m = by.find(([re]) => re.test(t.party)); if (m) await s.explain(d, a, t.id, [{ category: m[1], siteId: m[2] ? site[m[2]] : null, amount: Math.abs(t.amount) }]); }
+const by: [RegExp, string, string | null, Partial<s.Split>?][] = [[/BALAJI/, "material", "Velachery villa", { payee: "Sri Balaji Steels", item: "Steel" }], [/MURUGAN/, "labour", "Tambaram flats", { payee: "Murugan", item: "Mason" }], [/KUMAR ELECT/, "subcontractor", "Anna Nagar office", { payee: "Kumar Electricals", item: "Electrical" }], [/LAKSHMI/, "client", "Velachery villa"], [/RENT/, "office", null, { item: "Rent" }]];
+for (const t of await s.transactions(d, a)) { const m = by.find(([re]) => re.test(t.party)); if (m) await s.explain(d, a, t.id, [{ category: m[1], siteId: m[2] ? site[m[2]] : null, amount: Math.abs(t.amount), ...m[3] }]); }
 await s.importStatement(d, a, acc, "december.csv", parseStatement(readGrid(readFileSync(new URL("../samples/december.csv", import.meta.url)))));
 const ramesh = await addPerson(d, a, "supervisor", "Ramesh", "9000000001", password);
 const sup: s.Actor = { id: ramesh, firmId: a.firmId, role: "supervisor" };

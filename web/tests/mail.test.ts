@@ -149,6 +149,16 @@ describe("in the books", () => {
     expect(await m.pasteMail(d, A, text)).toBe("added"); expect(await m.pasteMail(d, A, text)).toBe("known");
     expect(await of(-31350)).toMatchObject([{ date: day, party: "Cafe", ref: "395500000017" }]);
   });
+  it("adds the digits to an account that has none, and brings in what was waiting", async () => {
+    const id = await s.addAccount(d, A, "Second bank");
+    expect(await m.pasteMail(d, A, "Rs.40.00 is debited from your account ending 7654 towards VPA q700000001@ybl (Corner tea house) on 08-12-26. UPI transaction reference no.: 700000000099.")).toBe("no_account");
+    await expect(s.renameAccount(d, B, id, "Stolen 7654")).rejects.toThrow(/Choose a bank account/);
+    await expect(s.renameAccount(d, A, id, "Second 1234567890")).rejects.toThrow(/last 4 digits/);
+    await s.renameAccount(d, A, id, "Second bank 7654");
+    expect(await m.placeWaiting(d, A)).toBe(1);
+    expect(await of(-4000)).toMatchObject([{ party: "Corner tea house" }]);
+    await d.q("delete from mail_in where firm_id=$1", [A.firmId]);
+  });
   it("holds emails for an unknown account until it is added", async () => {
     expect(await send(upi("77.00", "w@ybl", "688888888888", "15-12-26", "9876"))).toBe("no_account"); expect(await of(-7700)).toEqual([]);
     await s.addAccount(d, A, "SBI 9876"); expect(await m.placeWaiting(d, A)).toBe(1); expect(await of(-7700)).toMatchObject([{ account: "SBI 9876" }]);

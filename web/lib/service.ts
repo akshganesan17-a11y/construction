@@ -1,5 +1,5 @@
 import type { Db, Sql } from "./db";
-import { category, type Direction } from "./categories";
+import { category, type Direction, DETAILS, UNITS } from "./categories";
 import { inr } from "./money";
 import type { Parsed } from "./statement";
 import { KNOWN, known as asKnown, pair } from "./mail";
@@ -7,7 +7,7 @@ import { KNOWN, known as asKnown, pair } from "./mail";
 /** Every function takes the signed-in user and only ever touches that user's firm. */
 export type Actor = { id: number; firmId: number; role: "owner" | "accountant" | "supervisor" };
 export class UserError extends Error {}
-export type Split = { category: string; siteId: number | null; amount: number; personId?: number | null; billId?: number | null };
+export type Split = { category: string; siteId: number | null; amount: number; personId?: number | null; billId?: number | null; /** Names, not numbers: a new one is saved with the payment. */ payee?: string; item?: string; qty?: number | null; unit?: string };
 
 /** Supervisors may only use the functions in cash.ts that are written for them. */
 export function office(a: Actor) { if (a.role !== "owner" && a.role !== "accountant") throw new UserError("Only the owner or accountant can do this."); }
@@ -43,6 +43,20 @@ export async function addAccount(d: Db, a: Actor, name: string) {
   if (!r.length) throw new UserError("You already have an account with that name.");
   await log(d.q, a, "Added bank account", n);
   return Number(r[0].id);
+}
+/** The digits in the name link bank emails to the account, so it must be possible to add them later. */
+export async function renameAccount(d: Db, a: Actor, id: number, name: string) {
+  office(a);
+  const n = named(name, "bank account");
+  if (/\d{7,}/.test(n)) throw new UserError("Use only the last 4 digits of the account number.");
+  await d.tx(async (q) => {
+    const [old] = await q("select name from bank_account where firm_id=$1 and id=$2 for update", [a.firmId, id]);
+    if (!old) throw new UserError("Choose a bank account.");
+    if (old.name === n) return;
+    if ((await q("select 1 from bank_account where firm_id=$1 and name=$2 and id<>$3", [a.firmId, n, id])).length) throw new UserError("You already have an account with that name.");
+    await q("update bank_account set name=$3 where firm_id=$1 and id=$2", [a.firmId, id, n]);
+    await log(q, a, "Renamed bank account", `${old.name} to ${n}`);
+  });
 }
 export const sites = async (d: Db, a: Actor) =>
   (await d.q("select id, name, active from site where firm_id=$1 order by active desc, name", [a.firmId]))
@@ -99,8 +113,8 @@ export const imports = (d: Db, a: Actor) => (office(a), d.q(
 export type Txn = {
   id: number; date: string; amount: number; description: string; ref: string; party: string; account: string;
   status: "open" | "done"; flagged: boolean; note: string; hidden: boolean;
-  splits: { category: string; siteId: number | null; site: string | null; amount: number; personId: number | null; person: string | null; billId: number | null }[];
-  suggestion: { category: string; siteId: number | null; site: string | null; personId: number | null; person: string | null; times: number } | null;
+  splits: { category: string; siteId: number | null; site: string | null; amount: number; personId: number | null; person: string | null; billId: number | null; payee: string | null; item: string; qty: number | null; unit: string }[];
+  suggestion: { category: string; siteId: number | null; site: string | null; personId: number | null; person: string | null; payee: string | null; item: string; unit: string; times: number } | null;
   /** Date of another payment of the same amount to the same party within a week. */
   twin: string | null;
   /** Known only from a bank email so far. `stray`: a newer statement is in, and it was not on it. */
@@ -119,16 +133,16 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
   office(a);
   const rows = await d.q(
     `select t.id, to_char(t.txn_date,'YYYY-MM-DD') as date, t.amount, t.description, t.ref, t.party, b.name as account, t.status, t.flagged, t.note,
-       coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id) order by l.id)
-         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id where l.txn_id=t.id), '[]') as splits,
+       coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id, 'payee', pe.name, 'item', l.item, 'qty', l.qty, 'unit', l.unit) order by l.id)
+         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id left join payee pe on pe.id=l.payee_id where l.txn_id=t.id), '[]') as splits,
        case when t.status='open' and r.category is not null and (r.site_id is null or rs.active) and (r.person_id is null or rp.active)
-         then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'times', r.times) end as suggestion,
+         then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'payee', rc.name, 'item', r.item, 'unit', r.unit, 'times', r.times) end as suggestion,
        (select to_char(max(w.txn_date),'YYYY-MM-DD') from bank_txn w where w.firm_id=t.firm_id and w.id<>t.id and t.amount<0 and w.amount=t.amount
          and t.party_key<>'' and w.party_key=t.party_key and w.txn_date between t.txn_date-7 and t.txn_date+7) as twin,
        t.import_id is null as emailed, t.import_id is null and exists (select 1 from bank_txn w where w.account_id=t.account_id and w.import_id is not null and w.txn_date>t.txn_date+1) as stray
      from bank_txn t join bank_account b on b.id=t.account_id
      left join vendor_rule r on r.firm_id=t.firm_id and r.party_key=t.party_key and t.party_key<>'' and r.direction = case when t.amount<0 then 'out' else 'in' end
-     left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id
+     left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id left join payee rc on rc.id=r.payee_id
      where t.firm_id=$1 and ($2::text is null or t.status=$2) and ($3::date is null or t.txn_date>=$3) and ($4::date is null or t.txn_date<=$4)
        and ($5::bigint is null or exists (select 1 from allocation l where l.txn_id=t.id and l.site_id=$5))
      order by t.txn_date desc, t.account_id, t.seq desc limit $6`,
@@ -140,6 +154,50 @@ export async function openCount(d: Db, a: Actor) {
   office(a);
   const [r] = await d.q("select count(*)::int as n, coalesce(sum(abs(amount)),0) as v, count(*) filter (where flagged)::int as f from bank_txn where firm_id=$1 and status='open'", [a.firmId]);
   return { count: r.n as number, value: Number(r.v), flagged: r.f as number };
+}
+
+/** Names are matched without regard to capitals or extra spaces, so the same firm is not saved twice. */
+async function savePayee(q: Sql, a: Actor, kind: string, name: string) {
+  if (!DETAILS[kind]?.payee) throw new UserError("Choose what this payment was for.");
+  const n = named(name, "person or company");
+  const [made] = await q("insert into payee (firm_id, kind, name) values ($1,$2,$3) on conflict do nothing returning id", [a.firmId, kind, n]);
+  if (made) { await log(q, a, "Added name", `${n} (${category(kind)!.label})`); return { id: Number(made.id), made: true }; }
+  return { id: Number((await q("select id from payee where firm_id=$1 and kind=$2 and lower(name)=lower($3)", [a.firmId, kind, n]))[0].id), made: false };
+}
+export async function addPayee(d: Db, a: Actor, kind: string, name: string) {
+  office(a);
+  if (!(await d.tx((q) => savePayee(q, a, kind, name))).made) throw new UserError("You already have that name.");
+}
+export async function renamePayee(d: Db, a: Actor, id: number, name: string) {
+  office(a);
+  const n = named(name, "person or company");
+  await d.tx(async (q) => {
+    const [old] = await q("select name, kind from payee where firm_id=$1 and id=$2 for update", [a.firmId, id]);
+    if (!old) throw new UserError("Choose a name from the list.");
+    if ((await q("select 1 from payee where firm_id=$1 and kind=$2 and lower(name)=lower($3) and id<>$4", [a.firmId, old.kind, n, id])).length) throw new UserError("You already have that name.");
+    if (old.name === n) return;
+    await q("update payee set name=$3 where firm_id=$1 and id=$2", [a.firmId, id, n]);
+    await log(q, a, "Renamed", `${old.name} to ${n}`);
+  });
+}
+export type Payee = { id: number; kind: string; name: string; paid: number };
+/** The ones paid most recently come first. `paid` is from the bank only. */
+export const payees = async (d: Db, a: Actor): Promise<Payee[]> => (office(a), (await d.q(`select c.id, c.kind, c.name, coalesce(sum(l.amount),0) as paid from payee c left join allocation l on l.payee_id=c.id left join bank_txn t on t.id=l.txn_id
+  where c.firm_id=$1 group by c.id, c.kind, c.name order by max(t.txn_date) desc nulls last, c.name`, [a.firmId])).map((r) => ({ id: Number(r.id), kind: r.kind as string, name: r.name as string, paid: Number(r.paid) })));
+export type Known = { payees: Payee[]; items: { category: string; item: string; unit: string }[] };
+/** Everything the firm has used before, latest first, to offer again. */
+export const known = async (d: Db, a: Actor): Promise<Known> => ({ payees: await payees(d, a),
+  items: (await d.q("select category, item, unit from (select distinct on (category, lower(item)) category, item, unit, id from allocation where firm_id=$1 and item<>'' order by category, lower(item), id desc) x order by id desc limit 200", [a.firmId])) as Known["items"] });
+/** Keeps only what belongs to this kind of payment, in the spelling used before. */
+async function details(q: Sql, a: Actor, s: Split) {
+  const x = DETAILS[s.category], typed = (s.item ?? "").trim().replace(/\s+/g, " ");
+  if (typed.length > 60) throw new UserError("Use a shorter name for what it was.");
+  const item = !x || !typed ? "" : (await q("select item from allocation where firm_id=$1 and category=$2 and lower(item)=lower($3) order by id desc limit 1", [a.firmId, s.category, typed]))[0]?.item ?? x.items.find((i) => i.toLowerCase() === typed.toLowerCase()) ?? typed;
+  const qty = x?.qty && s.qty != null ? s.qty : null;
+  if (qty !== null && (!Number.isFinite(qty) || qty < 0.001 || qty > 1e9)) throw new UserError("Check the quantity. Use a number, such as 50 or 2.5.");
+  const unit = x?.qty && UNITS.includes(s.unit ?? "") ? s.unit! : "";
+  if (qty !== null && !unit) throw new UserError("Choose the unit for the quantity.");
+  return { payee: x?.payee && s.payee?.trim() ? (await savePayee(q, a, s.category, s.payee)).id : null, item, qty, unit };
 }
 
 export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], note = "") {
@@ -170,18 +228,20 @@ export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], n
       if (ok.length !== ids.length) throw new UserError("Choose a site from the list.");
     }
     for (const s of splits) if (s.personId) await checkSupervisor(q, a, s.personId);
+    const more = [];
+    for (const s of splits) more.push(await details(q, a, s));
     await q("delete from allocation where firm_id=$1 and txn_id=$2", [a.firmId, txnId]);
-    for (const s of splits) {
+    for (const [i, s] of splits.entries()) {
       if (s.billId) await checkBill(q, a, s.billId, s.category, s.siteId, s.amount);
-      await q("insert into allocation (firm_id, txn_id, site_id, category, amount, person_id, bill_id) values ($1,$2,$3,$4,$5,$6,$7)", [a.firmId, txnId, s.siteId, s.category, s.amount, s.personId ?? null, s.billId ?? null]);
+      await q("insert into allocation (firm_id, txn_id, site_id, category, amount, person_id, bill_id, payee_id, item, qty, unit) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [a.firmId, txnId, s.siteId, s.category, s.amount, s.personId ?? null, s.billId ?? null, more[i].payee, more[i].item, more[i].qty, more[i].unit]);
     }
     await q("update bank_txn set status='done', flagged=false, note=$3 where firm_id=$1 and id=$2", [a.firmId, txnId, note.trim().slice(0, 300)]);
     // Learn only from whole payments. Personal ones are not learnt, so they never show up as a suggestion to others.
     if (splits.length === 1 && t.party_key && splits[0].category !== "personal") await q(
-      `insert into vendor_rule (firm_id, party_key, direction, category, site_id, person_id) values ($1,$2,$3,$4,$5,$6)
-       on conflict (firm_id, party_key, direction) do update set category=excluded.category, site_id=excluded.site_id, person_id=excluded.person_id,
-         times = case when vendor_rule.category=excluded.category and vendor_rule.person_id is not distinct from excluded.person_id and vendor_rule.site_id is not distinct from excluded.site_id then vendor_rule.times+1 else 1 end`,
-      [a.firmId, t.party_key, dir, splits[0].category, splits[0].siteId, splits[0].personId ?? null]);
+      `insert into vendor_rule (firm_id, party_key, direction, category, site_id, person_id, payee_id, item, unit) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       on conflict (firm_id, party_key, direction) do update set category=excluded.category, site_id=excluded.site_id, person_id=excluded.person_id, payee_id=excluded.payee_id, item=excluded.item, unit=excluded.unit,
+         times = case when vendor_rule.category=excluded.category and vendor_rule.person_id is not distinct from excluded.person_id and vendor_rule.payee_id is not distinct from excluded.payee_id and vendor_rule.item=excluded.item and vendor_rule.site_id is not distinct from excluded.site_id then vendor_rule.times+1 else 1 end`,
+      [a.firmId, t.party_key, dir, splits[0].category, splits[0].siteId, splits[0].personId ?? null, more[0].payee, more[0].item, more[0].unit]);
     const detail = splits.some((s) => s.category === "personal") || before.some((b) => b.category === "personal") ? "Private"
       : splits.map((s) => `${category(s.category)!.label} ${inr(s.amount)}`).join(", ");
     await log(q, a, t.status === "done" ? "Changed explanation" : "Explained payment", detail, txnId);

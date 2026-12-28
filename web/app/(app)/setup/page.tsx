@@ -1,20 +1,25 @@
 import { requireOffice } from "@/lib/session";
 import { db } from "@/lib/db";
-import { accounts, sites } from "@/lib/service";
-import { addAccountAction, addPersonAction, resetForAction, addSiteAction, siteActiveAction, userActiveAction } from "../../actions";
+import { accounts, payees, sites } from "@/lib/service";
+import { addAccountAction, addPersonAction, addPayeeAction, renamePayeeAction, resetForAction, addSiteAction, renameAccountAction, siteActiveAction, userActiveAction } from "../../actions";
+import { DETAILS } from "@/lib/categories";
+import { inr } from "@/lib/money";
 import { Field, PageHead, Row, Rows, Section } from "../../ui/basics";
 import { Form } from "../../ui/form";
 import { SheetButton, SheetRow } from "../../ui/sheet";
 import { join } from "../../ui/text";
+const WHO = Object.entries(DETAILS).filter(([, x]) => x.payee);
 const ROLE = { owner: "Owner", accountant: "Accountant", supervisor: "Supervisor" };
 export default async function Setup() {
   const u = await requireOffice(), d = await db(), owner = u.role === "owner";
-  const [ss, acc, people] = await Promise.all([sites(d, u), accounts(d, u), d.q("select id::int, name, email, role, active from app_user where firm_id=$1 order by id", [u.firmId])]);
-  return <div className="narrow"><PageHead title="Setup">Your sites, bank accounts and people.</PageHead>
+  const [ss, acc, names, people] = await Promise.all([sites(d, u), accounts(d, u), payees(d, u), d.q("select id::int, name, email, role, active from app_user where firm_id=$1 order by id", [u.firmId])]);
+  return <div className="narrow"><PageHead title="Setup">Your sites, bank accounts, the people you pay, and who can sign in.</PageHead>
     <Section title="Sites" more={<SheetButton variant="text" icon="plus" label="Add site" title="Add site"><Form action={addSiteAction} button="Add site"><Field label="Site name"><input name="name" placeholder="Velachery villa" required /></Field></Form></SheetButton>}>
       {ss.length ? <Rows>{ss.map((s) => <SheetRow key={s.id} row={{ title: s.name, pill: !s.active && "Closed" }} title={s.name} sub={s.active ? "Close it when the work is finished. Its records stay." : "Reopen it to add payments again."}><Form send={siteActiveAction} variant={s.active ? "danger" : "primary"} button={s.active ? "Close site" : "Reopen site"} done={s.active ? "Site closed" : "Site reopened"}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="active" value={s.active ? "0" : "1"} /></Form></SheetRow>)}</Rows> : <p className="quiet">Add the jobs you are working on now.</p>}</Section>
     <Section title="Bank accounts" more={<SheetButton variant="text" icon="plus" label="Add account" title="Add bank account"><Form action={addAccountAction} button="Add account"><Field label="Account name" hint="Use only the last 4 digits."><input name="name" placeholder="Indian Bank 4321" required /></Field></Form></SheetButton>}>
-      {acc.length ? <Rows>{acc.map((a) => <Row key={a.id} title={a.name} />)}</Rows> : <p className="quiet">Add the accounts you pay from.</p>}</Section>
+      {acc.length ? <Rows>{acc.map((a) => <SheetRow key={a.id} row={{ title: a.name, meta: !/\d{3}/.test(a.name) && "Add the last 4 digits to link bank emails" }} title="Edit account" sub="Bank emails find the account by these digits."><Form action={renameAccountAction} button="Save account"><input type="hidden" name="id" value={a.id} /><Field label="Account name" hint="End with the last 4 digits, for example HDFC 4321."><input name="name" defaultValue={a.name} required /></Field></Form></SheetRow>)}</Rows> : <p className="quiet">Add the accounts you pay from.</p>}</Section>
+    <Section title="Who you pay" more={<SheetButton variant="text" icon="plus" label="Add name" title="Add a name"><Form action={addPayeeAction} button="Add name"><Field label="Kind"><select name="kind" defaultValue="material">{WHO.map(([k, x]) => <option key={k} value={k}>{x.who}</option>)}</select></Field><Field label="Person or company name"><input name="name" maxLength={60} placeholder="Kumar Electricals" required /></Field></Form></SheetButton>}>
+      {names.length ? WHO.map(([k, x]) => { const list = names.filter((n) => n.kind === k); return list.length > 0 && <div key={k}><p className="quiet">{x.who}</p><Rows>{list.map((n) => <SheetRow key={n.id} row={{ title: n.name, meta: n.paid > 0 && `${inr(n.paid)} paid from the bank` }} title="Edit name" sub="The new name shows on their past payments too."><Form action={renamePayeeAction} button="Save name"><input type="hidden" name="id" value={n.id} /><Field label="Person or company name"><input name="name" defaultValue={n.name} maxLength={60} required /></Field></Form></SheetRow>)}</Rows></div>; }) : <p className="quiet">Vendors, workers and subcontractors you name while explaining payments show up here.</p>}</Section>
     <Section title="People" more={owner && <SheetButton variant="text" icon="plus" label="Add person" title="Add person" sub="Supervisors see only their own cash."><Form action={addPersonAction} button="Add person"><Field label="Role"><select name="role"><option value="supervisor">Site supervisor</option><option value="accountant">Accountant</option></select></Field><Field label="Name"><input name="name" required /></Field><Field label="Mobile number or email"><input name="email" autoCapitalize="none" required /></Field><Field label="Password for them" hint="At least 10 characters. They can change it later."><input name="password" minLength={10} autoComplete="off" required /></Field></Form></SheetButton>}>
       <Rows>{people.map((p) => { const row = { title: p.name, meta: join(p.email, ROLE[p.role as keyof typeof ROLE]), pill: !p.active && "No access", tone: "warning" as const }; return owner && p.role !== "owner" ? <SheetRow key={p.id} row={row} title={p.name} sub={row.meta}>
         <Form action={resetForAction} button="Set new password" done="New password set. Give it to them."><input type="hidden" name="id" value={p.id} /><Field label="New password" hint="At least 10 characters"><input name="password" minLength={10} autoComplete="off" required /></Field></Form>
