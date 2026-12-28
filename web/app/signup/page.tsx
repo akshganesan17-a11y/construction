@@ -1,14 +1,10 @@
-import Link from "next/link";
 import { Door } from "../door";
-import { Form } from "../form";
+import { ButtonLink, Field, PageHead } from "../ui/basics";
+import { Form } from "../ui/form";
 import { signupAction } from "../actions";
 export default function Signup() {
-  return <Door><h1>Set up your firm</h1>
-    <Form action={signupAction} button="Create firm">
-      <label>Invite code<input name="code" autoComplete="off" required /></label>
-      <label>Firm name<input name="firm" required /></label>
-      <label>Your name<input name="name" autoComplete="name" required /></label>
-      <label>Email or mobile number<input name="email" autoComplete="username" autoCapitalize="none" required /></label>
-      <label>Password<input name="password" type="password" autoComplete="new-password" minLength={10} required /><small>At least 10 characters</small></label>
-    </Form><p><Link href="/login">Sign in instead</Link></p></Door>;
+  return <Door><PageHead title="Set up your firm">It takes about a minute.</PageHead><Form action={signupAction} button="Create firm" busy="Creating your firm…">
+    <Field label="Invite code"><input name="code" autoComplete="off" required /></Field><Field label="Firm name"><input name="firm" autoComplete="organization" required /></Field><Field label="Your name"><input name="name" autoComplete="name" required /></Field>
+    <Field label="Email or mobile number"><input name="email" autoComplete="username" autoCapitalize="none" required /></Field><Field label="Password" hint="At least 10 characters"><input name="password" type="password" autoComplete="new-password" minLength={10} required /></Field></Form>
+    <nav aria-label="Other ways in"><ButtonLink variant="text" href="/login">Sign in instead</ButtonLink></nav></Door>;
 }

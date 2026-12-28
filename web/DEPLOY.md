@@ -42,8 +42,8 @@ Never put these values in the code, in GitHub or in a chat.
 ## 4. First use
 
 1. Open the site, choose **I have an invite code**, and create your firm.
-2. In **Menu > My account**, create a recovery code and write it on paper.
-3. In **Setup**, add sites, a bank account and one supervisor.
+2. Open **My account** (on a phone, tap your initial at the top), create a recovery code and write it on paper.
+3. In **Setup** (same place), add sites, a bank account and one supervisor.
 4. On the supervisor's phone, open the site, sign in, and use the browser's **Add to Home screen**.
 
 ## Before real customers
