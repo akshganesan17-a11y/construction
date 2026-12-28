@@ -4,11 +4,14 @@ import { inr } from "./money";
 import type { Parsed } from "./statement";
 
 /** Every function takes the signed-in user and only ever touches that user's firm. */
-export type Actor = { id: number; firmId: number; role: "owner" | "accountant" };
+export type Actor = { id: number; firmId: number; role: "owner" | "accountant" | "supervisor" };
 export class UserError extends Error {}
-export type Split = { category: string; siteId: number | null; amount: number };
+export type Split = { category: string; siteId: number | null; amount: number; personId?: number | null; billId?: number | null };
 
-const log = (q: Sql, a: Actor, action: string, detail = "", txnId: number | null = null) =>
+/** Supervisors may only use the functions in cash.ts that are written for them. */
+export function office(a: Actor) { if (a.role !== "owner" && a.role !== "accountant") throw new UserError("Only the owner or accountant can do this."); }
+
+export const log = (q: Sql, a: Actor, action: string, detail = "", txnId: number | null = null) =>
   q("insert into audit_log (firm_id, user_id, action, txn_id, detail) values ($1,$2,$3,$4,$5)", [a.firmId, a.id, action, txnId, detail]);
 
 function named(name: string, what: string) {
@@ -19,6 +22,7 @@ function named(name: string, what: string) {
 }
 
 export async function addSite(d: Db, a: Actor, name: string) {
+  office(a);
   const n = named(name, "site");
   const r = await d.q("insert into site (firm_id, name) values ($1,$2) on conflict do nothing returning id", [a.firmId, n]);
   if (!r.length) throw new UserError("You already have a site with that name.");
@@ -26,10 +30,12 @@ export async function addSite(d: Db, a: Actor, name: string) {
   return Number(r[0].id);
 }
 export async function setSiteActive(d: Db, a: Actor, id: number, active: boolean) {
+  office(a);
   const r = await d.q("update site set active=$3 where firm_id=$1 and id=$2 returning name", [a.firmId, id, active]);
   if (r.length) await log(d.q, a, active ? "Reopened site" : "Closed site", r[0].name);
 }
 export async function addAccount(d: Db, a: Actor, name: string) {
+  office(a);
   const n = named(name, "bank account");
   if (/\d{7,}/.test(n)) throw new UserError("Use only the last 4 digits of the account number.");
   const r = await d.q("insert into bank_account (firm_id, name) values ($1,$2) on conflict do nothing returning id", [a.firmId, n]);
@@ -41,9 +47,10 @@ export const sites = async (d: Db, a: Actor) =>
   (await d.q("select id, name, active from site where firm_id=$1 order by active desc, name", [a.firmId]))
     .map((s) => ({ id: Number(s.id), name: s.name as string, active: s.active as boolean }));
 export const accounts = async (d: Db, a: Actor) =>
-  (await d.q("select id, name from bank_account where firm_id=$1 order by name", [a.firmId])).map((s) => ({ id: Number(s.id), name: s.name as string }));
+  (office(a), await d.q("select id, name from bank_account where firm_id=$1 order by name", [a.firmId])).map((s) => ({ id: Number(s.id), name: s.name as string }));
 
 export async function importStatement(d: Db, a: Actor, accountId: number, fileName: string, p: Parsed) {
+  office(a);
   return d.tx(async (q) => {
     // Locking the account stops two uploads of the same file from racing.
     const acc = await q("select name from bank_account where firm_id=$1 and id=$2 for update", [a.firmId, accountId]);
@@ -76,17 +83,20 @@ export async function undoImport(d: Db, a: Actor, importId: number) {
     await log(q, a, "Removed upload", b[0].file_name);
   });
 }
-export const imports = (d: Db, a: Actor) => d.q(
+export const imports = (d: Db, a: Actor) => (office(a), d.q(
   `select i.id::int, i.file_name, i.row_count, i.new_count, b.name as account, to_char(i.created_at at time zone 'Asia/Kolkata','YYYY-MM-DD') as day,
      exists (select 1 from bank_txn t where t.import_id=i.id and t.status='done') as used
-   from import_batch i join bank_account b on b.id=i.account_id where i.firm_id=$1 order by i.id desc limit 20`, [a.firmId]);
+   from import_batch i join bank_account b on b.id=i.account_id where i.firm_id=$1 order by i.id desc limit 20`, [a.firmId]));
 
 export type Txn = {
   id: number; date: string; amount: number; description: string; ref: string; party: string; account: string;
   status: "open" | "done"; flagged: boolean; note: string; hidden: boolean;
-  splits: { category: string; siteId: number | null; site: string | null; amount: number }[];
-  suggestion: { category: string; siteId: number | null; site: string | null; times: number } | null;
+  splits: { category: string; siteId: number | null; site: string | null; amount: number; personId: number | null; person: string | null; billId: number | null }[];
+  suggestion: { category: string; siteId: number | null; site: string | null; personId: number | null; person: string | null; times: number } | null;
+  /** Date of another payment of the same amount to the same party within a week. */
+  twin: string | null;
 };
+
 export type Filter = { status?: "open" | "done"; from?: string; to?: string; siteId?: number; limit?: number };
 
 /** The owner's personal payments: others see that money left, but not who it went to. */
@@ -96,15 +106,18 @@ function guard(t: Txn, a: Actor): Txn {
 }
 
 export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn[]> {
+  office(a);
   const rows = await d.q(
     `select t.id, to_char(t.txn_date,'YYYY-MM-DD') as date, t.amount, t.description, t.ref, t.party, b.name as account, t.status, t.flagged, t.note,
-       coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount) order by l.id)
-         from allocation l left join site s on s.id=l.site_id where l.txn_id=t.id), '[]') as splits,
-       case when t.status='open' and r.category is not null and (r.site_id is null or rs.active)
-         then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'times', r.times) end as suggestion
+       coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id) order by l.id)
+         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id where l.txn_id=t.id), '[]') as splits,
+       case when t.status='open' and r.category is not null and (r.site_id is null or rs.active) and (r.person_id is null or rp.active)
+         then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'times', r.times) end as suggestion,
+       (select to_char(max(w.txn_date),'YYYY-MM-DD') from bank_txn w where w.firm_id=t.firm_id and w.id<>t.id and t.amount<0 and w.amount=t.amount
+         and t.party_key<>'' and w.party_key=t.party_key and w.txn_date between t.txn_date-7 and t.txn_date+7) as twin
      from bank_txn t join bank_account b on b.id=t.account_id
      left join vendor_rule r on r.firm_id=t.firm_id and r.party_key=t.party_key and t.party_key<>'' and r.direction = case when t.amount<0 then 'out' else 'in' end
-     left join site rs on rs.id=r.site_id
+     left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id
      where t.firm_id=$1 and ($2::text is null or t.status=$2) and ($3::date is null or t.txn_date>=$3) and ($4::date is null or t.txn_date<=$4)
        and ($5::bigint is null or exists (select 1 from allocation l where l.txn_id=t.id and l.site_id=$5))
      order by t.txn_date desc, t.account_id, t.seq desc limit $6`,
@@ -113,11 +126,13 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
 }
 
 export async function openCount(d: Db, a: Actor) {
+  office(a);
   const [r] = await d.q("select count(*)::int as n, coalesce(sum(abs(amount)),0) as v, count(*) filter (where flagged)::int as f from bank_txn where firm_id=$1 and status='open'", [a.firmId]);
   return { count: r.n as number, value: Number(r.v), flagged: r.f as number };
 }
 
 export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], note = "") {
+  office(a);
   await d.tx(async (q) => {
     const [t] = await q("select amount, party_key, status from bank_txn where firm_id=$1 and id=$2 for update", [a.firmId, txnId]);
     if (!t) throw new UserError("Payment not found.");
@@ -133,6 +148,8 @@ export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], n
       if (!Number.isSafeInteger(s.amount) || s.amount <= 0) throw new UserError("Each part needs an amount above zero.");
       if (c.site && !s.siteId) throw new UserError(`Choose a site for ${c.label}.`);
       if (!c.site) s.siteId = null;
+      if (c.person && !s.personId) throw new UserError("Choose which supervisor. Add them in Setup first.");
+      if (!c.person) s.personId = null;
     }
     const total = splits.reduce((x, s) => x + s.amount, 0);
     if (total !== Math.abs(amount)) throw new UserError(`The parts add up to ${inr(total)}, but the payment is ${inr(Math.abs(amount))}.`);
@@ -141,34 +158,58 @@ export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], n
       const ok = await q("select id from site where firm_id=$1 and id = any($2::bigint[])", [a.firmId, ids]);
       if (ok.length !== ids.length) throw new UserError("Choose a site from the list.");
     }
+    for (const s of splits) if (s.personId) await checkSupervisor(q, a, s.personId);
     await q("delete from allocation where firm_id=$1 and txn_id=$2", [a.firmId, txnId]);
-    for (const s of splits) await q("insert into allocation (firm_id, txn_id, site_id, category, amount) values ($1,$2,$3,$4,$5)", [a.firmId, txnId, s.siteId, s.category, s.amount]);
+    for (const s of splits) {
+      if (s.billId) await checkBill(q, a, s.billId, s.category, s.siteId, s.amount);
+      await q("insert into allocation (firm_id, txn_id, site_id, category, amount, person_id, bill_id) values ($1,$2,$3,$4,$5,$6,$7)", [a.firmId, txnId, s.siteId, s.category, s.amount, s.personId ?? null, s.billId ?? null]);
+    }
     await q("update bank_txn set status='done', flagged=false, note=$3 where firm_id=$1 and id=$2", [a.firmId, txnId, note.trim().slice(0, 300)]);
     // Learn only from whole payments. Personal ones are not learnt, so they never show up as a suggestion to others.
     if (splits.length === 1 && t.party_key && splits[0].category !== "personal") await q(
-      `insert into vendor_rule (firm_id, party_key, direction, category, site_id) values ($1,$2,$3,$4,$5)
-       on conflict (firm_id, party_key, direction) do update set category=excluded.category, site_id=excluded.site_id,
-         times = case when vendor_rule.category=excluded.category and vendor_rule.site_id is not distinct from excluded.site_id then vendor_rule.times+1 else 1 end`,
-      [a.firmId, t.party_key, dir, splits[0].category, splits[0].siteId]);
+      `insert into vendor_rule (firm_id, party_key, direction, category, site_id, person_id) values ($1,$2,$3,$4,$5,$6)
+       on conflict (firm_id, party_key, direction) do update set category=excluded.category, site_id=excluded.site_id, person_id=excluded.person_id,
+         times = case when vendor_rule.category=excluded.category and vendor_rule.person_id is not distinct from excluded.person_id and vendor_rule.site_id is not distinct from excluded.site_id then vendor_rule.times+1 else 1 end`,
+      [a.firmId, t.party_key, dir, splits[0].category, splits[0].siteId, splits[0].personId ?? null]);
     const detail = splits.some((s) => s.category === "personal") || before.some((b) => b.category === "personal") ? "Private"
       : splits.map((s) => `${category(s.category)!.label} ${inr(s.amount)}`).join(", ");
     await log(q, a, t.status === "done" ? "Changed explanation" : "Explained payment", detail, txnId);
   });
 }
 
+export async function checkSupervisor(q: Sql, a: Actor, id: number) {
+  if (!(await q("select 1 from app_user where firm_id=$1 and id=$2 and role='supervisor'", [a.firmId, id])).length) throw new UserError("Choose a supervisor from the list.");
+}
+
+export const SETTLED = `(select coalesce(sum(l.amount),0) from allocation l where l.bill_id=b.id) + (select coalesce(sum(c.amount),0) from cash_entry c where c.bill_id=b.id and c.status='ok')`;
+
+/** A payment can settle a bill of the same site, up to what is still owed. */
+export async function checkBill(q: Sql, a: Actor, id: number, cat: string, siteId: number | null, amount: number) {
+  const [b] = await q("select id, kind, site_id, closed, amount, party from bill where firm_id=$1 and id=$2 for update", [a.firmId, id]);
+  const c = category(cat)!;
+  if (!b || b.closed) throw new UserError("That bill is not open any more.");
+  if (b.kind === "payable" ? c.dir !== "out" || c.effect !== "spend" : cat !== "client") throw new UserError("That bill does not fit this kind of payment.");
+  if (Number(b.site_id) !== siteId) throw new UserError("That bill belongs to another site.");
+  const [{ s }] = await q(`select ${SETTLED} as s from bill b where b.id=$1`, [id]);
+  const left = Number(b.amount) - Number(s);
+  if (amount > left) throw new UserError(`Only ${inr(left)} is still due on that bill. Split the payment if it covers more.`);
+}
+
 export async function setFlag(d: Db, a: Actor, txnId: number, flagged: boolean) {
+  office(a);
   const r = await d.q("update bank_txn set flagged=$3 where firm_id=$1 and id=$2 and status='open' returning id", [a.firmId, txnId, flagged]);
   if (r.length) await log(d.q, a, flagged ? "Marked as not recognised" : "Removed 'not recognised' mark", "", txnId);
 }
 
-export type SiteLine = { site: string; siteId: number; received: number; paid: number; advances: number; byCategory: Record<string, number> };
+export type SiteLine = { site: string; siteId: number; received: number; paid: number; cash: number; byCategory: Record<string, number> };
 export type Report = {
-  from: string; to: string; moneyIn: number; moneyOut: number; openCount: number; openValue: number; explainedPct: number | null;
+  from: string; to: string; moneyIn: number; moneyOut: number; openCount: number; openValue: number; explainedPct: number | null; cashSpent: number; cashPending: number;
   sites: SiteLine[]; other: { category: string; amount: number }[];
 };
 
 /** Money in and out always equals the bank. Unexplained money is shown apart and never counted against a site. */
 export async function report(d: Db, a: Actor, from: string, to: string): Promise<Report> {
+  office(a);
   const [t] = await d.q(
     `select coalesce(sum(amount) filter (where amount>0),0) as i, coalesce(-sum(amount) filter (where amount<0),0) as o,
        count(*) filter (where status='open')::int as n, coalesce(sum(abs(amount)) filter (where status='open'),0) as v
@@ -176,29 +217,39 @@ export async function report(d: Db, a: Actor, from: string, to: string): Promise
   const rows = await d.q(
     `select l.site_id, s.name, l.category, sum(l.amount) as amount from allocation l join bank_txn t on t.id=l.txn_id left join site s on s.id=l.site_id
      where l.firm_id=$1 and t.txn_date between $2 and $3 group by 1,2,3 order by s.name, l.category`, [a.firmId, from, to]);
+  const cash = await d.q(
+    `select c.site_id, s.name, c.category, sum(c.amount) as amount from cash_entry c left join site s on s.id=c.site_id
+     where c.firm_id=$1 and c.kind='spent' and c.status='ok' and c.entry_date between $2 and $3 group by 1,2,3`, [a.firmId, from, to]);
+  const [p] = await d.q("select count(*)::int as n from cash_entry where firm_id=$1 and kind='spent' and status='pending' and entry_date between $2 and $3", [a.firmId, from, to]);
   const bySite = new Map<number, SiteLine>();
   const other: Report["other"] = [];
-  for (const r of rows) {
+  for (const r of [...rows, ...cash.map((x) => ({ ...x, cash: true }) as Record<string, any>)]) {
     const c = category(r.category)!, amount = Number(r.amount);
-    if (!r.site_id) { other.push({ category: r.category, amount }); continue; }
+    if (!r.site_id) {
+      const same = other.find((o) => o.category === r.category);
+      if (same) same.amount += amount; else other.push({ category: r.category, amount });
+      continue;
+    }
     const id = Number(r.site_id);
-    const s: SiteLine = bySite.get(id) ?? { site: r.name, siteId: id, received: 0, paid: 0, advances: 0, byCategory: {} };
+    const s: SiteLine = bySite.get(id) ?? { site: r.name, siteId: id, received: 0, paid: 0, cash: 0, byCategory: {} };
     bySite.set(id, s);
     if (c.effect === "received") s.received += c.dir === "in" ? amount : -amount;
     if (c.effect === "spend") s.paid += c.dir === "out" ? amount : -amount;
-    if (c.effect === "advance") s.advances += c.dir === "out" ? amount : -amount;
-    s.byCategory[r.category] = amount;
+    if (r.cash) s.cash += amount;
+    s.byCategory[r.category] = (s.byCategory[r.category] ?? 0) + amount;
   }
   const moneyIn = Number(t.i), moneyOut = Number(t.o), openValue = Number(t.v), all = moneyIn + moneyOut;
-  return { from, to, moneyIn, moneyOut, openCount: t.n, openValue, explainedPct: all ? Math.floor(((all - openValue) / all) * 100) : null, sites: [...bySite.values()], other };
+  return { from, to, moneyIn, moneyOut, openCount: t.n, openValue, explainedPct: all ? Math.floor(((all - openValue) / all) * 100) : null, cashSpent: cash.reduce((x, r) => x + Number(r.amount), 0), cashPending: p.n,
+    sites: [...bySite.values()].sort((x, y) => x.site.localeCompare(y.site)), other };
 }
 
 export async function latestDate(d: Db, a: Actor): Promise<string | null> {
-  return (await d.q("select to_char(max(txn_date),'YYYY-MM-DD') as x from bank_txn where firm_id=$1", [a.firmId]))[0].x;
+  office(a);
+  return (await d.q("select to_char(greatest((select max(txn_date) from bank_txn where firm_id=$1), (select max(entry_date) from cash_entry where firm_id=$1 and kind='spent' and status in ('ok','pending'))),'YYYY-MM-DD') as x", [a.firmId]))[0].x;
 }
-export const history = (d: Db, a: Actor) => d.q(
+export const history = (d: Db, a: Actor) => (office(a), d.q(
   `select to_char(l.at at time zone 'Asia/Kolkata','DD Mon YYYY HH24:MI') as at, u.name, l.action, l.detail, l.txn_id::int,
      to_char(t.txn_date,'YYYY-MM-DD') as date, t.amount::text as amount,
      case when $2='owner' or not exists (select 1 from allocation x where x.txn_id=t.id and x.category='personal') then t.party else 'Owner''s personal' end as party
    from audit_log l join app_user u on u.id=l.user_id left join bank_txn t on t.id=l.txn_id
-   where l.firm_id=$1 order by l.id desc limit 200`, [a.firmId, a.role]);
+   where l.firm_id=$1 order by l.id desc limit 200`, [a.firmId, a.role]));

@@ -14,3 +14,9 @@ export async function requireUser() {
   if (!u) redirect("/login");
   return u;
 }
+/** For every page a supervisor must not see. */
+export async function requireOffice() {
+  const u = await requireUser();
+  if (u.role === "supervisor") redirect("/my");
+  return u;
+}

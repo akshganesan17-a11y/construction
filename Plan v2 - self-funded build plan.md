@@ -136,7 +136,9 @@ At 69 firms and 2 hours each, support takes about 138 hours a month, close to on
 
 ## 10. Next step
 
-Start city: **Chennai**. Release 1 is built and tested with made-up data (see `web/README.md`). It has not yet been tried with a real bank statement.
+Start city: **Chennai**. Releases 1 and 2 are built, plus voice entry, and tested with made-up data. PDF statements, password reset, unpaid bills and estimated margin were brought forward. Still to come: WhatsApp, Tally import and forwarded bank emails. See `web/README.md` and `web/DEPLOY.md`.
+
+Hosting starts on free plans for a demo. **Before the first paying customer**, move to paid hosting: Vercel's free plan is for non-commercial use only, and Supabase's has no backups. This is part of the monthly running cost in section 6.
 
 **Needed from you:** meet the first five contractors, and get one real Excel or CSV statement from each, with their consent.
 

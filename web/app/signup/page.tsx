@@ -7,7 +7,7 @@ export default function Signup() {
       <label>Invite code<input name="code" autoComplete="off" required /></label>
       <label>Firm name<input name="firm" required /></label>
       <label>Your name<input name="name" autoComplete="name" required /></label>
-      <label>Email<input name="email" type="email" autoComplete="email" required /></label>
+      <label>Email or mobile number<input name="email" autoComplete="username" autoCapitalize="none" required /></label>
       <label>Password<input name="password" type="password" autoComplete="new-password" minLength={10} required /><small>At least 10 characters</small></label>
     </Form><p><Link href="/login">Sign in instead</Link></p></main>;
 }

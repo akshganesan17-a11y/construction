@@ -1,10 +1,10 @@
-# Site Money: release 1
+# Site Money
 
-Upload a bank statement, say what each payment was for and which site it belongs to, then share a site-by-site report. The full plan is in `../Plan v2 - self-funded build plan.md`.
+Every payment explained, site by site: bank payments, supervisor cash, unpaid bills and what each site is likely to make. The plan is in `../Plan v2 - self-funded build plan.md`. To put it online, see `DEPLOY.md`.
 
 ## Try it
 
-Needs Node.js 20.9 or newer.
+Needs Node.js 22.
 
 ```
 npm install
@@ -12,29 +12,25 @@ npm run seed     # made-up Chennai firm
 npm run dev      # http://localhost:3000
 ```
 
-Sign in with `demo@example.com` / `demo-password`. This uses a local file database in `.data/`. Stop `npm run dev` before running the seed again.
+Owner: `demo@example.com`. Supervisor: `9000000001`. Password for both: `demo-password`. Data is kept in `.data/`. Stop `npm run dev` before running the seed. If you tried release 1, delete `.data/` first to see the new demo.
 
 ## What it does
 
-- Reads Excel and CSV statements, finding the columns itself. If it can't, you match them by hand.
-- Refuses a file whose running balance does not add up. Skips payments it already has.
-- Suggests the last answer for a known vendor, and splits a payment across sites.
-- Weekly report, Excel export and WhatsApp share text. Money in and out always matches the statement.
-- Owner and accountant sign-ins. The accountant cannot see who the owner's payments marked Personal went to.
-- Keeps a history of every change.
+- **Statements:** Excel, CSV and PDF, including PDFs with a password. Refuses a file whose balance does not add up. Skips payments it already has, and warns about possible double payments.
+- **Site cash:** money given to supervisors, what they spent, bill photos, requests for more, and the balance they should hold. The owner or accountant accepts each expense before it counts.
+- **Supervisors** sign in with a mobile number and see only their own entries.
+- **Say or type** an expense in English, Tamil, Hindi or a mix. It fills the form; nothing is saved until the person checks it.
+- **Bills:** what you owe and what clients owe. Pick the bill when explaining its payment so it is not counted twice.
+- **Sites:** cost so far, budget used, and an estimated margin that appears only when the figures are complete.
+- **Report:** weekly summary, WhatsApp text and Excel export. **Password reset** by the owner, or a recovery code for the owner.
 
 ## Limits
 
-- No PDF statements, cash spending, unpaid bills or supervisor sign-ins yet. Reports are therefore not profit.
-- Tested on layouts modelled on Indian bank exports, not on real customer files.
-- If a statement has no balance column, missing rows cannot be detected.
-- No password reset yet. An accountant can see a payment until the owner marks it Personal.
-
-## Before real customers
-
-- Host it in India on HTTPS with PostgreSQL (`DATABASE_URL`), daily backups and a tested restore.
-- Set a private `SIGNUP_CODE`, and create your firm through `/signup`. Do not run the seed there.
-- Get written consent from each firm before uploading its statement.
+- Not yet tried with a real bank statement or real voice recordings. PDF layouts differ between banks; scanned PDFs cannot be read.
+- No WhatsApp bot, Tally import, attendance, purchase orders, GST matching or payouts.
+- A payment not matched to its bill counts twice in a site's cost until it is matched.
+- Margin leaves out office costs and tax, and is only as good as the "cost left to finish" estimate.
+- Needs internet. An unsent expense stays on the screen, but is lost if the page is closed.
 
 ## Checks
 

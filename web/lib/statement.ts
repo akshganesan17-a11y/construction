@@ -14,7 +14,7 @@ export type Row = {
 export type Parsed = { rows: Row[]; moneyIn: number; moneyOut: number; opening: number | null; closing: number | null; balanceChecked: boolean };
 
 export class StatementError extends Error {
-  constructor(message: string, public needsMapping = false) { super(message); }
+  constructor(message: string, public needsMapping: boolean = false) { super(message); }
 }
 
 XLSX.set_cptable(cptable); // older .xls files use Windows code pages
@@ -24,7 +24,7 @@ const MAX_ROWS = 20000;
 export function readGrid(data: Uint8Array): string[][] {
   if (data.length === 0) throw new StatementError("The file is empty.");
   if (Buffer.from(data.slice(0, 4)).toString() === "%PDF")
-    throw new StatementError("PDF statements are not supported yet. Download the Excel or CSV version from your bank.");
+    throw new StatementError("This is a PDF.");
   let grid: unknown[][];
   try {
     // raw + text cells: dates and amounts are parsed by us, never guessed as US dates.
@@ -174,7 +174,8 @@ export function parseStatement(grid: string[][], given?: Mapping): Parsed {
   const seen = new Map<string, number>();
   const rows = raw.map((r) => {
     const clean = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const base = [r.date, r.amount, clean(r.description), r.balance ?? ""].join("|");
+    // With a balance, the wording is left out: banks word the same payment differently in PDF and Excel.
+    const base = [r.date, r.amount, r.balance ?? clean(r.description)].join("|");
     const nth = (seen.get(base) ?? 0) + 1; // identical rows in one file are separate payments
     seen.set(base, nth);
     return {

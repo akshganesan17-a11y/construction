@@ -1,6 +1,6 @@
 import { beforeAll, expect, it } from "vitest";
 import { db, type Db } from "../lib/db";
-import { addAccountant, createFirm, login, sessionUser, setUserActive } from "../lib/auth";
+import { addPerson, createFirm, login, sessionUser, setUserActive } from "../lib/auth";
 import { parseStatement, readGrid } from "../lib/statement";
 import * as s from "../lib/service";
 import { reportText, workbook } from "../lib/output";
@@ -17,7 +17,7 @@ beforeAll(async () => {
   const u = Date.now();
   A = await createFirm(d, { firm: "A", name: "Owner A", email: `a${u}@x.in`, password: "long-password" });
   B = await createFirm(d, { firm: "B", name: "Owner B", email: `b${u}@x.in`, password: "long-password" });
-  await addAccountant(d, A, "Acc", `c${u}@x.in`, "long-password");
+  await addPerson(d, A, "accountant", "Acc", `c${u}@x.in`, "long-password");
   accountant = (await sessionUser(d, await login(d, `c${u}@x.in`, "long-password")))!;
   acc = await s.addAccount(d, A, "Bank"); site = await s.addSite(d, A, "Velachery"); site2 = await s.addSite(d, A, "Tambaram");
 });
@@ -56,7 +56,7 @@ it("hides the owner's personal payments from the accountant", async () => {
   await s.explain(d, A, t.id, [{ category: "personal", siteId: null, amount: 20000 }], "secret note");
   await expect(s.explain(d, accountant, t.id, [{ category: "office", siteId: null, amount: 20000 }])).rejects.toThrow(/Only the owner/);
   const seen = await s.transactions(d, accountant), r = await s.report(d, accountant, "2026-12-01", "2026-12-31");
-  const wb = XLSX.read(workbook("A", r, seen)), dump = JSON.stringify(wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1 }))) + JSON.stringify([seen, await s.history(d, accountant)]);
+  const wb = XLSX.read(workbook("A", r, seen, [], [])), dump = JSON.stringify(wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1 }))) + JSON.stringify([seen, await s.history(d, accountant)]);
   expect(dump).not.toMatch(/school|secret/i);
   expect(dump).toMatch(/Owner's personal/);
 });
