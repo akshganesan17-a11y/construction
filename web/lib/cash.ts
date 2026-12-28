@@ -1,7 +1,7 @@
 import type { Db } from "./db";
-import { CASH_CATEGORIES, COSTS } from "./categories";
+import { CASH_CATEGORIES, COSTS, DETAILS } from "./categories";
 import { inr } from "./money";
-import { checkBill, checkSupervisor, log, office, SETTLED, UserError, type Actor } from "./service";
+import { billPayee, checkBill, checkSupervisor, log, office, savePayee, SETTLED, UserError, type Actor } from "./service";
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 export const today = () => new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); // India
@@ -33,7 +33,7 @@ export async function photo(d: Db, a: Actor, id: number): Promise<Uint8Array | n
 
 export type CashInput = {
   kind: "given" | "spent" | "returned" | "request"; personId?: number; date: string; amount: number;
-  category?: string | null; siteId?: number | null; note?: string; photoId?: number | null; billId?: number | null; key: string;
+  category?: string | null; siteId?: number | null; note?: string; photoId?: number | null; billId?: number | null; /** Who was paid: a saved name, or a new one. */ payee?: string; key: string;
 };
 /** `key` is made once per form, so a retry on a weak signal cannot save the same expense twice. */
 export async function addCash(d: Db, a: Actor, i: CashInput) {
@@ -55,10 +55,11 @@ export async function addCash(d: Db, a: Actor, i: CashInput) {
     const old = await q("select id from cash_entry where firm_id=$1 and client_key=$2", [a.firmId, i.key]);
     if (old.length) return Number(old[0].id);
     if (billId) await checkBill(q, a, billId, cat!, siteId, i.amount);
+    const payeeId = i.kind !== "spent" ? null : (billId && (await billPayee(q, a, billId))) || (DETAILS[cat!]?.payee && i.payee?.trim() ? (await savePayee(q, a, cat!, i.payee)).id : null);
     const r = await q(
-      `insert into cash_entry (firm_id, person_id, kind, entry_date, site_id, category, amount, note, status, bill_id, photo_id, client_key, created_by)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict (firm_id, client_key) do nothing returning id`,
-      [a.firmId, person, i.kind, i.date, siteId, cat, i.amount, (i.note ?? "").trim().slice(0, 300), own ? "pending" : "ok", billId, i.photoId ?? null, i.key, a.id]);
+      `insert into cash_entry (firm_id, person_id, kind, entry_date, site_id, category, amount, note, status, bill_id, photo_id, client_key, created_by, payee_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict (firm_id, client_key) do nothing returning id`,
+      [a.firmId, person, i.kind, i.date, siteId, cat, i.amount, (i.note ?? "").trim().slice(0, 300), own ? "pending" : "ok", billId, i.photoId ?? null, i.key, a.id, payeeId]);
     if (!r.length) return 0;
     await log(q, a, { given: "Gave cash", spent: "Added cash expense", returned: "Took cash back", request: "Asked for cash" }[i.kind], inr(i.amount));
     return Number(r[0].id);
@@ -67,12 +68,12 @@ export async function addCash(d: Db, a: Actor, i: CashInput) {
 
 export type Cash = {
   id: number; personId: number; person: string; kind: CashInput["kind"]; date: string; site: string | null; category: string | null;
-  amount: number; note: string; status: "pending" | "ok" | "rejected" | "cancelled"; reason: string; photoId: number | null;
+  amount: number; note: string; status: "pending" | "ok" | "rejected" | "cancelled"; reason: string; photoId: number | null; payee: string | null;
 };
 export async function cashEntries(d: Db, a: Actor, f: { pending?: boolean; from?: string; to?: string; limit?: number } = {}): Promise<Cash[]> {
   return (await d.q(
-    `select c.id, c.person_id as "personId", p.name as person, c.kind, to_char(c.entry_date,'YYYY-MM-DD') as date, s.name as site, c.category, c.amount, c.note, c.status, c.reason, c.photo_id as "photoId"
-     from cash_entry c join app_user p on p.id=c.person_id left join site s on s.id=c.site_id
+    `select c.id, c.person_id as "personId", p.name as person, c.kind, to_char(c.entry_date,'YYYY-MM-DD') as date, s.name as site, c.category, c.amount, c.note, c.status, c.reason, c.photo_id as "photoId", pe.name as payee
+     from cash_entry c join app_user p on p.id=c.person_id left join payee pe on pe.id=c.payee_id left join site s on s.id=c.site_id
      where c.firm_id=$1 and ($2::bigint is null or c.person_id=$2) and (not $3 or c.status='pending') and ($4::date is null or c.entry_date>=$4) and ($5::date is null or c.entry_date<=$5)
      order by c.entry_date desc, c.id desc limit $6`,
     [a.firmId, a.role === "supervisor" ? a.id : null, !!f.pending, f.from ?? null, f.to ?? null, f.limit ?? 100]))
@@ -119,23 +120,23 @@ export async function balances(d: Db, a: Actor): Promise<Balance[]> {
 
 export type Bill = {
   id: number; kind: "payable" | "receivable"; party: string; siteId: number; site: string; category: string; billNo: string; date: string; due: string | null;
-  amount: number; left: number; note: string; closed: boolean; photoId: number | null; overdue: boolean;
+  amount: number; left: number; note: string; closed: boolean; photoId: number | null; overdue: boolean; payeeId: number | null;
 };
 export async function bills(d: Db, a: Actor, openOnly = true): Promise<Bill[]> {
   office(a);
   const rows = await d.q(
     `select b.id, b.kind, b.party, b.site_id, s.name as site, b.category, b.bill_no as "billNo", to_char(b.bill_date,'YYYY-MM-DD') as date, to_char(b.due_date,'YYYY-MM-DD') as due,
-       b.amount, b.note, b.closed, b.photo_id, ${SETTLED} as settled
+       b.amount, b.note, b.closed, b.photo_id, b.payee_id, ${SETTLED} as settled
      from bill b join site s on s.id=b.site_id where b.firm_id=$1 order by coalesce(b.due_date, b.bill_date), b.id`, [a.firmId]);
   return rows.map((r) => {
     const amount = Number(r.amount), left = r.closed ? 0 : amount - Number(r.settled);
     return { id: Number(r.id), kind: r.kind, party: r.party, siteId: Number(r.site_id), site: r.site, category: r.category, billNo: r.billNo, date: r.date, due: r.due,
-      amount, left, note: r.note, closed: r.closed, photoId: r.photo_id && Number(r.photo_id), overdue: left > 0 && !!r.due && r.due < today() };
+      amount, left, note: r.note, closed: r.closed, photoId: r.photo_id && Number(r.photo_id), overdue: left > 0 && !!r.due && r.due < today(), payeeId: r.payee_id && Number(r.payee_id) };
   }).filter((b) => !openOnly || b.left > 0);
 }
 export async function addBill(d: Db, a: Actor, i: { kind: string; party: string; siteId: number; category: string; billNo: string; date: string; due: string; amount: number; note: string; photoId?: number | null }) {
   office(a);
-  const party = i.party.trim().slice(0, 80);
+  const party = i.party.trim().replace(/\s+/g, " ").slice(0, 80);
   if (!party) throw new UserError("Enter a name.");
   if (i.kind !== "payable" && i.kind !== "receivable") throw new UserError("Choose the kind of bill.");
   if (i.kind === "payable" && !COSTS.some((c) => c.key === i.category)) throw new UserError("Choose what the bill is for.");
@@ -145,8 +146,11 @@ export async function addBill(d: Db, a: Actor, i: { kind: string; party: string;
   const no = i.billNo.trim().slice(0, 40);
   if (no && (await d.q("select 1 from bill where firm_id=$1 and kind=$2 and lower(party)=lower($3) and lower(bill_no)=lower($4) and not closed", [a.firmId, i.kind, party, no])).length)
     throw new UserError("You already entered this bill number for this party.");
-  await d.q("insert into bill (firm_id, kind, party, site_id, category, bill_no, bill_date, due_date, amount, note, photo_id, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
-    [a.firmId, i.kind, party, i.siteId, i.kind === "payable" ? i.category : "client", no, i.date, i.due || null, i.amount, i.note.trim().slice(0, 300), i.photoId ?? null, a.id]);
+  await d.tx(async (q) => {
+    const payeeId = i.kind === "payable" && DETAILS[i.category]?.payee ? (await savePayee(q, a, i.category, party)).id : null;
+    await q("insert into bill (firm_id, kind, party, site_id, category, bill_no, bill_date, due_date, amount, note, photo_id, created_by, payee_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+      [a.firmId, i.kind, party, i.siteId, i.kind === "payable" ? i.category : "client", no, i.date, i.due || null, i.amount, i.note.trim().slice(0, 300), i.photoId ?? null, a.id, payeeId]);
+  });
   await log(d.q, a, i.kind === "payable" ? "Added bill to pay" : "Added client bill", `${party} ${inr(i.amount)}`);
 }
 /** For a bill entered by mistake, or a balance nobody will pay. */

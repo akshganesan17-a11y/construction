@@ -1,6 +1,6 @@
 import { requireOffice } from "@/lib/session";
 import { db } from "@/lib/db";
-import { sites } from "@/lib/service";
+import { payees, sites } from "@/lib/service";
 import { balances, bills, cashEntries, today } from "@/lib/cash";
 import { voiceOn } from "@/lib/ai";
 import { inr } from "@/lib/money";
@@ -12,10 +12,10 @@ import { Entries } from "../entries";
 import { Spend } from "../spend";
 export default async function CashPage() {
   const u = await requireOffice(), d = await db();
-  const [bs, waiting, recent, ss, open] = await Promise.all([balances(d, u), cashEntries(d, u, { pending: true, limit: 200 }), cashEntries(d, u, { limit: 40 }), sites(d, u), bills(d, u)]);
+  const [bs, waiting, recent, ss, open, names] = await Promise.all([balances(d, u), cashEntries(d, u, { pending: true, limit: 200 }), cashEntries(d, u, { limit: 40 }), sites(d, u), bills(d, u), payees(d, u)]);
   const live = bs.filter((b) => b.active), done = recent.filter((c) => c.status !== "cancelled" && c.status !== "pending"), todo = [...waiting.filter((c) => c.kind === "request"), ...waiting.filter((c) => c.kind !== "request")];
   return <><Hero label="Cash with supervisors" value={inr(bs.reduce((t, b) => t + Math.max(b.inHand, 0), 0))} note="What they should still have in hand."><Actions>
-    <SheetButton variant={todo.length ? "secondary" : "primary"} icon="plus" label="Add expense" title="Add expense"><Spend sites={ss.filter((s) => s.active)} today={today()} voice={voiceOn()} office bills={open} /></SheetButton>
+    <SheetButton variant={todo.length ? "secondary" : "primary"} icon="plus" label="Add expense" title="Add expense"><Spend sites={ss.filter((s) => s.active)} today={today()} voice={voiceOn()} office names={names} bills={open} /></SheetButton>
     {live.length > 0 && <SheetButton label="Give or take back cash" title="Give or take back cash" sub="Only for notes handed over. For bank and UPI, explain the payment as “Cash to supervisor”."><Form send={cashAction} button="Save" done="Cash recorded"><Field label="What happened?"><select name="kind"><option value="given">I gave cash to a supervisor</option><option value="returned">A supervisor returned cash</option></select></Field><Field label="Supervisor"><select name="person">{live.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
       <Field label="Amount ₹"><input name="amount" inputMode="decimal" required /></Field><Field label="Date"><input type="date" name="date" defaultValue={today()} max={today()} required /></Field><Field label="Note (optional)"><input name="note" maxLength={300} /></Field></Form></SheetButton>}</Actions></Hero>
     <div className="two"><div>

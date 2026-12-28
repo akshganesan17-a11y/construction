@@ -6,7 +6,7 @@ import type { Known, Txn } from "@/lib/service";
 import type { Bill } from "@/lib/cash";
 import { explainAction, flagAction, removeStrayAction } from "../actions";
 import { Button, Facts, Field, Notice, RowBody } from "../ui/basics";
-import { Chips, Form, safely } from "../ui/form";
+import { Chips, Pick, same, unique, Form, safely } from "../ui/form";
 import { Icon } from "../ui/icons";
 import { Sheet, SheetButton } from "../ui/sheet";
 import { join, nice, shortDay } from "../ui/text";
@@ -88,8 +88,6 @@ function Explain({ t, sites, owner, people, bills, known, next, onSkip, onDone }
   </>;
 }
 
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const unique = (l: string[]) => l.filter((x, i) => x && l.findIndex((y) => same(x, y)) === i);
 /** Who, what and how much. All optional, so a payment can always be saved. */
 function Details({ p, bank, known, paise, onChange }: { p: Part; bank: string; known: Known; paise: number; onChange: (v: Partial<Part>) => void }) {
   const x = DETAILS[p.category], mine = known.items.filter((k) => k.category === p.category), n = Number(p.qty.replace(/[,\s]/g, ""));
@@ -99,12 +97,4 @@ function Details({ p, bank, known, paise, onChange }: { p: Part; bank: string; k
     <Pick label={x.item} fresh="In your own words" value={p.item} options={unique([...mine.map((k) => k.item), ...x.items])} onChange={pickItem} />
     {x.qty && <div className="grid"><Field label="Quantity" hint={n > 0 && p.unit ? `${inr(Math.round(paise / n))} per ${p.unit === "boxes" ? "box" : p.unit.replace(/s$/, "")}` : undefined}><input inputMode="decimal" value={p.qty} onChange={(e) => onChange({ qty: e.target.value })} /></Field>
       <Field label="Unit"><select value={p.unit} onChange={(e) => onChange({ unit: e.target.value })}><option value="">Choose</option>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field></div>}</>;
-}
-/** One tap for something used before, or a box for something new, which is offered next time. */
-function Pick({ label, fresh, value, options, onChange }: { label: string; fresh: string; value: string; options: string[]; onChange: (v: string) => void }) {
-  const [adding, setAdding] = useState(!options.length), input = useRef<HTMLInputElement>(null), chosen = options.find((o) => same(o, value)), open = adding || (!!value && !chosen);
-  const add = () => { setAdding(true); onChange(""); setTimeout(() => input.current?.focus()); }, pick = (v: string) => { setAdding(false); onChange(v); };
-  return <>{options.length > 8 ? <Field label={`${label} (optional)`}><select value={open ? "+" : chosen ?? ""} onChange={(e) => (e.target.value === "+" ? add() : pick(e.target.value))}><option value="">Not chosen</option>{options.map((o) => <option key={o}>{o}</option>)}<option value="+">Add new</option></select></Field>
-    : options.length > 0 && <Chips label={`${label} (optional)`} value={open ? null : chosen ?? null} items={options.map((o) => ({ id: o, text: o }))} onPick={(o) => pick(o === chosen && !open ? "" : o)} more={open ? undefined : add} moreText="Add new" />}
-    {open && <Field label={options.length ? fresh : `${label} (optional)`} hint="Saved for next time."><input ref={input} value={value} maxLength={60} onChange={(e) => onChange(e.target.value)} /></Field>}</>;
 }

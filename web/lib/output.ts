@@ -40,9 +40,9 @@ export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bil
       t.amount < 0 ? rs(s.amount) : null, t.amount > 0 ? rs(s.amount) : null, t.note])),
   ], [12, 18, 26, 46, 18, 20, 24, 18, 10, 9, 18, 13, 13, 24]);
   add("Cash", [
-    ["Date", "Person", "Type", "Category", "Site", "Amount", "Status", "Note"],
-    ...cash.filter((c) => c.kind !== "request" && c.status !== "cancelled").reverse().map((c) => [c.date, c.person, { given: "Cash given", returned: "Cash returned", spent: "Spent", request: "" }[c.kind], c.category ? category(c.category)!.label : "", c.site ?? "", rs(c.amount), { ok: "Accepted", pending: "To check", rejected: "Sent back", cancelled: "" }[c.status], c.note]),
-  ], [12, 20, 14, 20, 20, 13, 12, 34]);
+    ["Date", "Person", "Type", "Category", "Paid to", "Site", "Amount", "Status", "Note"],
+    ...cash.filter((c) => c.kind !== "request" && c.status !== "cancelled").reverse().map((c) => [c.date, c.person, { given: "Cash given", returned: "Cash returned", spent: "Spent", request: "" }[c.kind], c.category ? category(c.category)!.label : "", c.payee ?? "", c.site ?? "", rs(c.amount), { ok: "Accepted", pending: "To check", rejected: "Sent back", cancelled: "" }[c.status], c.note]),
+  ], [12, 20, 14, 20, 24, 20, 13, 12, 34]);
   add("Bills", [
     ["Bill date", "Due", "Type", "Party", "Bill no.", "Site", "Category", "Amount", "Still due", "Status"],
     ...bills.map((b) => [b.date, b.due ?? "", b.kind === "payable" ? "To pay" : "From client", b.party, b.billNo, b.site, category(b.category)!.label, rs(b.amount), rs(b.left), b.closed ? "Closed" : b.left ? "Open" : "Settled"]),

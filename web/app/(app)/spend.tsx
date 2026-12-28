@@ -1,18 +1,19 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
-import { CASH_CATEGORIES } from "@/lib/categories";
+import { CASH_CATEGORIES, DETAILS } from "@/lib/categories";
 import type { Bill } from "@/lib/cash";
+import type { Payee } from "@/lib/service";
 import { inr, parsePaise } from "@/lib/money";
 import { cashAction, draftAction } from "../actions";
 import { newKey, shrink, toWav } from "../client";
 import { Button, Field, Notice } from "../ui/basics";
-import { Chips, FileField, safely } from "../ui/form";
+import { Chips, FileField, Pick, safely } from "../ui/form";
 import { Icon } from "../ui/icons";
 import { useCloseSheet } from "../ui/sheet";
 import { useToast } from "../ui/toast";
 type Site = { id: number; name: string };
-export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site[]; today: string; voice: boolean; office?: boolean; bills?: Bill[] }) {
-  const start = () => ({ amount: "", category: "", site: sites.length === 1 ? sites[0].id : 0, note: "", date: today, bill: 0 });
+export function Spend({ sites, today, voice, office, bills = [], names }: { names: Payee[]; sites: Site[]; today: string; voice: boolean; office?: boolean; bills?: Bill[] }) {
+  const start = () => ({ amount: "", category: "", site: sites.length === 1 ? sites[0].id : 0, note: "", date: today, bill: 0, payee: "" });
   const [v, setV] = useState(start), [words, setWords] = useState(""), [photo, setPhoto] = useState<File | null>(null);
   const [error, setError] = useState(""), [key, setKey] = useState(newKey), [round, setRound] = useState(0);
   const [recording, setRecording] = useState(false), [filled, setFilled] = useState(false), [reading, read] = useTransition(), [busy, go] = useTransition();
@@ -27,7 +28,7 @@ export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site
     const r = await safely(() => draftAction(f));
     if ("error" in r) return setError(r.error);
     setWords(r.text); setFilled(true);
-    setV((x) => ({ ...x, amount: r.draft.amount ? String(r.draft.amount / 100) : x.amount, category: r.draft.category ?? x.category, site: r.draft.siteId ?? x.site, note: r.draft.note, bill: 0 }));
+    setV((x) => ({ ...x, amount: r.draft.amount ? String(r.draft.amount / 100) : x.amount, category: r.draft.category ?? x.category, site: r.draft.siteId ?? x.site, note: r.draft.note, bill: 0, payee: !r.draft.category || r.draft.category === x.category ? x.payee : "" }));
   });
   const typed = () => draft(words);
   const record = async () => {
@@ -47,7 +48,7 @@ export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site
   const save = () => go(async () => {
     setError("");
     const f = new FormData();
-    f.set("kind", "spent"); f.set("key", key); f.set("amount", v.amount); f.set("category", v.category); f.set("site", v.site ? String(v.site) : ""); f.set("note", v.note); f.set("date", v.date); f.set("bill", v.bill ? String(v.bill) : "");
+    f.set("kind", "spent"); f.set("key", key); f.set("amount", v.amount); f.set("category", v.category); f.set("site", v.site ? String(v.site) : ""); f.set("note", v.note); f.set("date", v.date); f.set("bill", v.bill ? String(v.bill) : ""); f.set("payee", v.payee);
     try { if (photo) f.set("photo", await shrink(photo), "bill.jpg"); } catch (e) { return setError((e as Error).message); }
     const r = await safely(() => cashAction(f));
     if (r?.error) return setError(r.error);
@@ -61,9 +62,10 @@ export function Spend({ sites, today, voice, office, bills = [] }: { sites: Site
       <Button busy={reading} disabled={recording || !words.trim()} onClick={typed}>{reading ? "Reading…" : "Fill"}</Button></div>
     {filled && <Notice tone="warning">Check the amount and site before saving.</Notice>}
     <label className="field money"><span>Amount ₹</span><input inputMode="decimal" value={v.amount} placeholder="0" onChange={(e) => setV({ ...v, amount: e.target.value })} /></label>
-    <Chips label="What was it for?" value={v.category} items={cats.map((c) => ({ id: c.key, text: c.label }))} onPick={(category) => setV({ ...v, category, bill: 0 })} />
+    <Chips label="What was it for?" value={v.category} items={cats.map((c) => ({ id: c.key, text: c.label }))} onPick={(category) => setV({ ...v, category, bill: 0, payee: category === v.category ? v.payee : "" })} />
     {(!cat || cat.site) && (sites.length ? <Chips label="Which site?" value={v.site} items={sites.map((s) => ({ id: s.id, text: s.name }))} onPick={(site) => setV({ ...v, site, bill: 0 })} /> : <Notice tone="warning">No sites yet. The owner adds them in Setup.</Notice>)}
     {fits.length > 0 && <Field label="Is it for one of these bills?"><select value={v.bill} onChange={(e) => setV({ ...v, bill: Number(e.target.value) })}><option value={0}>No, a separate payment</option>{fits.map((b) => <option key={b.id} value={b.id}>{b.party}, {inr(b.left)} due</option>)}</select></Field>}
+    {cat && !v.bill && DETAILS[cat.key]?.payee && <Pick key={cat.key + round} label={DETAILS[cat.key].payee!} fresh="Name of person or company" value={v.payee} options={names.filter((n) => n.kind === cat.key).map((n) => n.name)} onChange={(payee) => setV({ ...v, payee })} />}
     <FileField key={round} label="Add bill photo" accept="image/*" camera onPick={setPhoto} />
     <details><summary><Icon name="next" />Date and note</summary><div className="form"><Field label="Date"><input type="date" max={today} value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} /></Field><Field label="Note"><input value={v.note} maxLength={300} onChange={(e) => setV({ ...v, note: e.target.value })} /></Field></div></details>
     <div className="sheet-foot">{error && <Notice tone="error">{error}</Notice>}<Button variant="primary" busy={busy} disabled={reading || recording || !!need} onClick={save}>{busy ? "Saving…" : need || "Save expense"}</Button></div>

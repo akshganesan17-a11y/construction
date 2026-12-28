@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import * as auth from "@/lib/auth";
 import * as svc from "@/lib/service";
+import { setAgreement } from "@/lib/owed";
 import * as cash from "@/lib/cash";
 import { hear, readBill, understand, type BillDraft } from "@/lib/ai";
 import * as mail from "@/lib/mail";
@@ -75,7 +76,7 @@ async function photoOf(u: svc.Actor, f: FormData) {
 export async function cashAction(f: FormData): Promise<State> {
   const u = await requireUser(), kind = text(f, "kind") as cash.CashInput["kind"];
   return attempt(async () => {
-    await cash.addCash(await db(), u, { kind, personId: id(f, "person") ?? undefined, date: text(f, "date"), amount: amountOf(f, "amount"), category: text(f, "category"), siteId: id(f, "site"), billId: id(f, "bill"),
+    await cash.addCash(await db(), u, { kind, personId: id(f, "person") ?? undefined, date: text(f, "date"), amount: amountOf(f, "amount"), category: text(f, "category"), siteId: id(f, "site"), billId: id(f, "bill"), payee: text(f, "payee").slice(0, 200),
       note: text(f, "note"), key: text(f, "key"), photoId: await photoOf(u, f) });
     return kind === "request" ? "Request sent" : "Saved";
   });
@@ -112,6 +113,10 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
 export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
 export async function addPayeeAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addPayee(await db(), u, text(f, "kind"), text(f, "name")); return "Name added"; }); }
 export async function renamePayeeAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => svc.renamePayee(await db(), u, Number(f.get("id")), text(f, "name"))); }
+export async function agreementAction(_: State, f: FormData): Promise<State> {
+  const u = await requireUser(), get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
+  return attempt(async () => { const amount = get("amount"); await setAgreement(await db(), u, id(f, "id") ?? 0, id(f, "site") ?? 0, amount, get("before") ?? 0); return amount === null ? "Agreed amount removed" : "Agreed amount saved"; });
+}
 /** Emails that were waiting for these digits come in at once. */
 const placed = async (u: svc.Actor, said: string) => { const n = await mail.placeWaiting(await db(), u); return n ? `${said}, with ${n} ${n === 1 ? "payment" : "payments"} from email` : said; };
 export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }

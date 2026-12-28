@@ -104,10 +104,23 @@ alter table allocation add column item text not null default '', add column qty 
 alter table vendor_rule rename column sub_id to payee_id;
 alter table vendor_rule add column item text not null default '', add column unit text not null default '';
 `;
+const V7 = `
+alter table bill add column payee_id bigint, add foreign key (firm_id, payee_id) references payee (firm_id, id);
+alter table cash_entry add column payee_id bigint, add foreign key (firm_id, payee_id) references payee (firm_id, id);
+create index cash_entry_payee on cash_entry (firm_id, payee_id) where payee_id is not null;
+insert into payee (firm_id, kind, name) select firm_id, category, trim(regexp_replace(party, '[[:space:]]+', ' ', 'g')) from bill
+  where kind='payable' and category in ('labour','material','subcontractor') order by id on conflict do nothing;
+update bill b set payee_id=p.id from payee p where b.kind='payable' and p.firm_id=b.firm_id and p.kind=b.category and lower(p.name)=lower(trim(regexp_replace(b.party, '[[:space:]]+', ' ', 'g')));
+update allocation l set payee_id=b.payee_id from bill b where l.bill_id=b.id and b.payee_id is not null;
+update cash_entry c set payee_id=b.payee_id from bill b where c.bill_id=b.id and b.payee_id is not null;
+create table agreement (
+  firm_id bigint not null references firm, payee_id bigint not null, site_id bigint not null, amount bigint not null check (amount > 0), paid_before bigint not null default 0 check (paid_before >= 0),
+  primary key (payee_id, site_id), foreign key (firm_id, payee_id) references payee (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id));
+`;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK];
