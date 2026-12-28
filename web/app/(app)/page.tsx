@@ -2,6 +2,7 @@ import { requireOffice } from "@/lib/session";
 import { db } from "@/lib/db";
 import { accounts, latestDate, openCount, report, sites } from "@/lib/service";
 import { balances, bills, cashEntries, positions, today } from "@/lib/cash";
+import { held } from "@/lib/mail";
 import { day } from "@/lib/output";
 import { inr } from "@/lib/money";
 import { Actions, ButtonLink, Empty, Facts, Hero, Meter, Notice, PageHead, Row, Rows, Section } from "../ui/basics";
@@ -11,7 +12,7 @@ import { Fresh } from "./fresh";
 const SHOW = 4;
 export default async function Home() {
   const u = await requireOffice(), d = await db();
-  const [o, bs, bl, ps, wait, last, ss, acc] = await Promise.all([openCount(d, u), balances(d, u), bills(d, u), positions(d, u), cashEntries(d, u, { pending: true, limit: 200 }), latestDate(d, u), sites(d, u), accounts(d, u)]);
+  const [o, bs, bl, ps, wait, last, ss, acc, texts] = await Promise.all([openCount(d, u), balances(d, u), bills(d, u), positions(d, u), cashEntries(d, u, { pending: true, limit: 200 }), latestDate(d, u), sites(d, u), accounts(d, u), held(d, u)]);
   if (!last) {
     const steps = [{ href: "/setup", t: "Add your sites", s: "The jobs you are working on now", ok: ss.length > 0 }, { href: "/setup", t: "Add your bank account", s: "A name and the last 4 digits", ok: acc.length > 0 }, { href: "/upload", t: "Upload a bank statement", s: "Excel, CSV or PDF from your bank", ok: false }];
     const next = steps.find((s) => !s.ok)!;
@@ -27,7 +28,8 @@ export default async function Home() {
       : lead === "cash" ? <Hero label={`${count(checks.length, "cash expense")} to check`} value={checkSum} note="Bank payments are all explained."><Actions><ButtonLink variant="primary" href="/cash">Check expenses</ButtonLink><ButtonLink href="/upload" icon="upload">Upload statement</ButtonLink></Actions></Hero>
       : <Hero label={`Records up to ${day(last)}`} value="All caught up" note="Every payment is explained and checked."><Actions><ButtonLink variant="primary" href="/upload" icon="upload">Upload newer statement</ButtonLink></Actions></Hero>}
     {o.flagged > 0 && <div className="actions"><Notice tone="error">{count(o.flagged, "payment")} marked as not yours. Check with your bank.</Notice></div>}
-    <Section title="Waiting for you">{asks.length || late.length || (checks.length && lead !== "cash") ? <Rows>
+    <Section title="Waiting for you">{texts.length || asks.length || late.length || (checks.length && lead !== "cash") ? <Rows>
+      {texts.map((x) => <Row key={`t${x.id}`} href="/emails" title={`Check ${inr(x.amount)} received`} meta={x.party !== "Unknown" ? `From ${nice(x.party)}, by text message` : "By text message"} pill="SMS" tone="warning" />)}
       {asks.map((c) => <Row key={c.id} href="/cash" title={`${c.person} asked for ${inr(c.amount)}`} meta={c.note || "Site cash"} pill="Cash" />)}
       {checks.length > 0 && lead !== "cash" && <Row href="/cash" title={`Check ${count(checks.length, "cash expense")}`} meta={checkSum} pill="Cash" />}
       {late.slice(0, SHOW).map((b) => <Row key={`b${b.id}`} href="/bills" title={b.kind === "payable" ? `Pay ${nice(b.party)} ${inr(b.left)}` : `${nice(b.party)} owes ${inr(b.left)}`} meta={b.site} pill={`${days(b.due!)} late`} tone="error" />)}

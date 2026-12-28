@@ -155,8 +155,9 @@ export async function mailCodeAction(): Promise<State> { const u = await require
 export async function stopMailAction(): Promise<State> { const u = await requireUser(); return attempt(async () => { await mail.stopMail(await db(), u); return "Bank emails disconnected"; }); }
 export async function pasteMailAction(_: State, f: FormData): Promise<State> {
   const u = await requireUser();
-  return attempt(async () => ({ added: "Payment added", known: "That payment is already here", no_account: "Read. Now add that bank account", unread: "Saved, but not all of it could be read", ignored: "", refused: "" })[await mail.pasteMail(await db(), u, text(f, "text"))]);
+  return attempt(async () => ({ added: "Payment added", known: "That payment is already here", no_account: "Read. Now add that bank account", unread: "Saved, but not all of it could be read", ignored: "", refused: "", check: "" })[await mail.pasteMail(await db(), u, text(f, "text"))]);
 }
+export async function heldAction(f: FormData): Promise<State> { const u = await requireUser(), real = text(f, "real") === "1"; return attempt(async () => { await mail.answerHeld(await db(), u, id(f, "id") ?? 0, real); return real ? "Payment added" : "Removed"; }); }
 export async function removeStrayAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await mail.removeStray(await db(), u, id(f, "id") ?? 0); return "Payment removed"; }); }
 export async function addPersonAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await auth.addPerson(await db(), u, text(f, "role"), text(f, "name"), text(f, "email"), text(f, "password")); return "Added. Give them their sign-in and password."; }); }
 export async function resetForAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await auth.resetFor(await db(), u, id(f, "id") ?? 0, text(f, "password")); return "New password set. Give it to them."; }); }

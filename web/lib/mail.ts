@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Db, Sql } from "./db";
 import { log, office, UserError, type Actor } from "./service";
-import { readAlert, readMail, type Mail, type Payment } from "./alert";
+import { NO_ACCOUNT, readAlert, readMail, type Mail, type Payment } from "./alert";
 import { maskNumbers } from "./statement";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-export type Result = "added" | "known" | "no_account" | "unread" | "ignored" | "refused";
+export type Result = "added" | "known" | "no_account" | "unread" | "ignored" | "refused" | "check";
 
 /** The code lets a mailbox helper send bank emails to this firm. Only its hash is kept; a new code ends the old one. */
 export async function newMailCode(d: Db, a: Actor) {
@@ -58,11 +58,13 @@ export function pair(a: Known[], b: Known[]): [number, number][] {
 export const KNOWN = `id, to_char(txn_date,'YYYY-MM-DD') as date, amount, ref, description, party_key as "partyKey"`;
 export const known = (r: any) => ({ ...r, id: Number(r.id), amount: Number(r.amount) }) as Known & { id: number };
 
+const SMS = "SMS";
 async function accountFor(q: Sql, firmId: number, digits: string) {
   const all = (await q("select id, name from bank_account where firm_id=$1", [firmId])).filter((a) => (String(a.name).match(/\d{3,}/g) ?? []).some((n) => n.endsWith(digits) || digits.endsWith(n)));
   return all.length === 1 ? Number(all[0].id) : null; // two that fit are not guessed between
 }
-async function place(q: Sql, a: Actor, mailKey: string, p: Payment): Promise<{ status: Result; txn: number | null }> {
+/** `hold`: do not add it, only say whether it is already here. */
+async function place(q: Sql, a: Actor, mailKey: string, p: Payment, sms: boolean, hold = false): Promise<{ status: Result; txn: number | null }> {
   const acc = await accountFor(q, a.firmId, p.account);
   if (!acc) return { status: "no_account", txn: null };
   await q("select 1 from bank_account where id=$1 for update", [acc]); // the same lock a statement upload takes
@@ -70,10 +72,16 @@ async function place(q: Sql, a: Actor, mailKey: string, p: Payment): Promise<{ s
   const key = sha(p.ref ? `ref|${p.ref}|${p.amount}` : `mail|${mailKey}`);
   const [again] = await q("select id from bank_txn where account_id=$1 and email_key=$2", [acc, key]);
   if (again) return { status: "known", txn: Number(again.id) };
+  // Banks often send an email and a text for one payment. One of each is the same payment, unless their numbers differ.
+  const other = (await q(`select ${KNOWN} from bank_txn t where account_id=$1 and email_key is not null and amount=$2 and txn_date between $3::date-1 and $3::date+1
+    and exists (select 1 from mail_in m where m.txn_id=t.id) and not exists (select 1 from mail_in m where m.txn_id=t.id and (m.sender=$4)=$5) order by id`, [acc, p.amount, p.date, SMS, sms])).map(known);
+  const number = (x: Known) => /\d{6}/.test(x.ref), twin = other.find((o) => sameRef(p, o)) ?? other.find((o) => !number(p) || !number(o));
+  if (twin) return { status: "known", txn: twin.id };
   // Already in from a statement?
   const rows = (await q(`select ${KNOWN} from bank_txn where account_id=$1 and import_id is not null and email_key is null and amount=$2 and txn_date between $3::date-4 and $3::date+4`, [acc, p.amount, p.date])).map(known);
   const hit = pair([p], rows)[0];
   if (hit) { await q("update bank_txn set email_key=$2 where id=$1", [rows[hit[1]].id, key]); return { status: "known", txn: rows[hit[1]].id }; }
+  if (hold) return { status: "check", txn: null };
   const [t] = await q(`insert into bank_txn (firm_id, account_id, txn_date, seq, description, ref, party, party_key, amount, fingerprint, email_key)
     values ($1,$2,$3,(select 1000000+count(*)::int from bank_txn where account_id=$2),$4,$5,$6,$7,$8,$9,$10) returning id`, [a.firmId, acc, p.date, p.description, p.ref.slice(0, 40), p.party, p.partyKey, p.amount, "email:" + key, key]);
   return { status: "added", txn: Number(t.id) };
@@ -83,6 +91,7 @@ export async function receive(d: Db, a: Actor, m: Mail): Promise<Result> {
   if (!m.genuine) return "refused";
   const read = readAlert(m.text, m.at, m.pasted), key = sha(m.id || `${m.from}|${+m.at}|${m.text}`);
   if (read.kind === "ignore") return "ignored"; // offers, statements, sign-in notices: nothing is kept
+  if (m.sms && read.kind === "unread" && read.why === NO_ACCOUNT) return "ignored"; // prizes and private messages: bank texts name the account
   return d.tx(async (q) => {
     await q("delete from mail_in where firm_id=$1 and mail_key=$2 and status='unread'", [a.firmId, key]); // try again after the reader improves
     const [row] = await q("insert into mail_in (firm_id, mail_key, received_at, sender, subject, status, why, body, payment) values ($1,$2,$3,$4,$5,'unread',$6,$7,$8) on conflict do nothing returning id",
@@ -90,9 +99,40 @@ export async function receive(d: Db, a: Actor, m: Mail): Promise<Result> {
     if (!row) return "known";
     await q("update mail_in set body='' where firm_id=$1 and body<>'' and received_at < now() - interval '30 days'", [a.firmId]);
     if (read.kind === "unread") return "unread";
-    const r = await place(q, a, key, read.payment);
+    // Anyone can send a text saying money came in, so that waits for a person. The bank's own email or statement also settles it.
+    const r = await place(q, a, key, read.payment, !!m.sms, !!m.sms && read.payment.amount > 0);
     await q("update mail_in set status=$2, txn_id=$3 where id=$1", [row.id, r.status, r.txn]);
+    if (!m.sms && r.txn) await settle(q, a, read.payment.amount);
     return r.status;
+  });
+}
+/** Texts still waiting for a person, once the same money shows up in an email or a statement. */
+async function settle(q: Sql, a: Actor, amount?: number) {
+  for (const h of await q("select id, mail_key, payment from mail_in where firm_id=$1 and status='check' and ($2::bigint is null or (payment->>'amount')::bigint=$2) order by id for update", [a.firmId, amount ?? null])) {
+    const r = await place(q, a, h.mail_key, h.payment, true, true);
+    if (r.txn) await q("update mail_in set status='known', txn_id=$2 where id=$1", [h.id, r.txn]);
+  }
+}
+/** A bank text message, passed on by the owner's own phone. */
+export async function receiveSms(d: Db, a: Actor, text: string, at = new Date()): Promise<Result> {
+  const t = text.replace(/\s+/g, " ").trim().slice(0, 2000);
+  if (!t) return "ignored";
+  return receive(d, a, { id: `sms|${new Date(+at + 19800000).toISOString().slice(0, 10)}|${t}`, from: SMS, subject: "Text message", at, text: t, genuine: true, sms: true });
+}
+/** Money in that only a text message told us about. */
+export async function held(d: Db, a: Actor) {
+  office(a);
+  await d.tx((q) => settle(q, a));
+  return (await d.q("select id::int, (payment->>'amount')::bigint as amount, payment->>'party' as party from mail_in where firm_id=$1 and status='check' order by id desc", [a.firmId])).map((r) => ({ id: r.id as number, amount: Number(r.amount), party: r.party as string }));
+}
+export async function answerHeld(d: Db, a: Actor, id: number, real: boolean) {
+  office(a);
+  await d.tx(async (q) => {
+    const [h] = await q("select id, mail_key, payment from mail_in where firm_id=$1 and id=$2 and status='check' for update", [a.firmId, id]);
+    if (!h) throw new UserError("This was already dealt with.");
+    if (!real) { await q("delete from mail_in where id=$1", [h.id]); await log(q, a, "Removed text message", `Money in, not found in the bank`); return; }
+    const r = await place(q, a, h.mail_key, h.payment, true);
+    await q("update mail_in set status=$2, txn_id=$3 where id=$1", [h.id, r.status, r.txn]);
   });
 }
 /** After an account is added, emails that were waiting for it are placed. */
@@ -100,8 +140,8 @@ export async function placeWaiting(d: Db, a: Actor) {
   office(a);
   return d.tx(async (q) => {
     let n = 0;
-    for (const m of await q("select id, mail_key, payment from mail_in where firm_id=$1 and status='no_account' order by received_at for update", [a.firmId])) {
-      const r = await place(q, a, m.mail_key, m.payment);
+    for (const m of await q("select id, mail_key, payment, sender from mail_in where firm_id=$1 and status='no_account' order by received_at for update", [a.firmId])) {
+      const r = await place(q, a, m.mail_key, m.payment, m.sender === SMS, m.sender === SMS && m.payment.amount > 0);
       if (r.status !== "no_account") { n++; await q("update mail_in set status=$2, txn_id=$3 where id=$1", [m.id, r.status, r.txn]); }
     }
     return n;
