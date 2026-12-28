@@ -15,7 +15,7 @@ for (const w of "k thousand aayiram ayiram ayram hazaar hazar ஆயிரம்
 for (const w of "lakh lakhs lac lacs latcham latsam laksham லட்சம் இலட்சம் लाख".split(" ")) M[w] = 1e5;
 // Tamil joins the number to "thousand".
 const JOINED: Record<string, number> = {
-  rendayiram: 2000, moovayiram: 3000, naalayiram: 4000, aiyayiram: 5000, anjayiram: 5000, aarayiram: 6000, pathayiram: 10000, pathaayiram: 10000, irubathayiram: 20000, ambathayiram: 50000,
+  rendayiram: 2000, moovayiram: 3000, naalayiram: 4000, aiyayiram: 5000, anjayiram: 5000, aarayiram: 6000, ezhayiram: 7000, ezhaayiram: 7000, elayiram: 7000, ettayiram: 8000, ettaayiram: 8000, pathayiram: 10000, pathaayiram: 10000, irubathayiram: 20000, ambathayiram: 50000,
   இரண்டாயிரம்: 2000, ரெண்டாயிரம்: 2000, மூவாயிரம்: 3000, மூன்றாயிரம்: 3000, நாலாயிரம்: 4000, நான்காயிரம்: 4000, ஐயாயிரம்: 5000, அஞ்சாயிரம்: 5000, ஆறாயிரம்: 6000, ஏழாயிரம்: 7000, எட்டாயிரம்: 8000, பத்தாயிரம்: 10000, இருபதாயிரம்: 20000, ஐம்பதாயிரம்: 50000,
 };
 const WORDS: [string, RegExp][] = [

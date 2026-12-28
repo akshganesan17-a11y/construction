@@ -33,4 +33,5 @@ Then stop talking and hand over the laptop.
 
 - The microphone works at `localhost` on the laptop. A phone on your Wi-Fi cannot use it without a secure (https) address.
 - Do not use a real bank statement or mailbox in the demo firm. Make a separate firm: set `SIGNUP_CODE=pilot` in `.env.local`, restart, and choose **I have an invite code**.
+- Try your own voice first. If Tamil comes out wrong, set `AI_VOICE_LANGUAGE=ta` in `.env.local`, restart, and compare. If it is still poor, show voice in English and type the Tamil one: the **Fill** button understands typed Tamil and Tanglish.
 - If a bill or a sentence is read wrongly, say so. The app asks for a check before saving for exactly that reason.

@@ -28,10 +28,10 @@ it("reads speech and words locally, without a daily limit", async () => {
   reply = '```json\n{"rupees":700,"category":"labour","siteId":null}\n```'; expect(await understand(d, a, "vela", [])).toMatchObject({ amount: 70000, category: "labour" });
 });
 it("turns a bill photo into a checked draft", async () => {
-  reply = '{"supplier":" Anbu  Paints ","billNo":118,"date":"2026-12-08","total":"₹31,750.50"}';
+  reply = '{"supplier":" Anbu  Paints ","invoice_number":118,"date":"2026-12-08","total":"₹31,750.50"}';
   expect(await read()).toEqual({ party: "Anbu Paints", billNo: "118", date: "2026-12-08", amount: 3175050 });
   expect(JSON.parse(seen[0].body).messages[1].content[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/);
-  reply = '{"supplier":"A","billNo":"null","date":"2027-01-01","total":"-5"}'; expect(await read()).toEqual({ party: "A", billNo: "", date: "", amount: null }); // future date and odd total are dropped
+  reply = '{"supplier":"A","invoice_number":"null","date":"2027-01-01","total":"-5"}'; expect(await read()).toEqual({ party: "A", billNo: "", date: "", amount: null }); // future date and odd total are dropped
   reply = '{"supplier":null,"total":null}'; await expect(read()).rejects.toThrow(/Nothing could be read/);
   reply = "sorry"; await expect(read()).rejects.toThrow(/could not be read just now/);
   await expect(readBill(d, a, new Uint8Array([1, 2, 3]), "2026-12-10")).rejects.toThrow(/photo/);

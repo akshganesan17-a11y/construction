@@ -47,6 +47,7 @@ export async function hear(d: Db, a: Actor, audio: File, sites: { id: number; na
   f.set("model", aiSetup().voice);
   if (!aiSetup().local) f.set("prompt", `Construction site expense in Tamil, Hindi or English. Sites: ${sites.map((s) => s.name).join(", ")}`.slice(0, 600));
   if (!aiSetup().local) f.set("temperature", "0");
+  if (/^[a-z]{2}$/.test(process.env.AI_VOICE_LANGUAGE ?? "")) f.set("language", process.env.AI_VOICE_LANGUAGE!);
   try {
     const text = String((await call("/audio/transcriptions", f, false)).text ?? "").trim().slice(0, 500);
     if (!text) throw new Error("empty");
@@ -77,12 +78,17 @@ export async function readBill(d: Db, a: Actor, photo: Uint8Array, today: string
   await count(d, a);
   let j: Record<string, unknown>;
   try {
-    j = await ask(aiSetup().vision, `You read Indian supplier bills and tax invoices, printed or handwritten. Copy what is written; never work anything out. Reply only with JSON: {"supplier": string|null, "billNo": string|null, "date": "YYYY-MM-DD"|null, "total": string|null}. supplier is the shop that issued the bill, at the top, not the customer it is billed to. total is the final amount to pay including GST, copied digit by digit. Dates on the bill are day first. Use null for anything you cannot read clearly.`,
+    j = await ask(aiSetup().vision, `You read Indian supplier bills and tax invoices, printed or handwritten. Copy what is written; never work anything out. Reply only with JSON holding these four keys, all strings:
+- "supplier": the shop that issued the bill, at the top, not the customer it is billed to
+- "invoice_number": the characters printed next to "Invoice No" or "Bill No"
+- "date": the bill date as YYYY-MM-DD. Dates on the bill are day first
+- "total": the final amount to pay including GST, copied digit by digit
+Use "" for anything that is not on the bill or that you cannot read.`,
       [{ type: "text", text: "Read this bill." }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${Buffer.from(photo).toString("base64")}` } }]);
   } catch (e) { console.error("Bill reading failed:", (e as Error).message); throw new UserError("The bill could not be read just now. Type the details, or try the photo again."); }
   const str = (v: unknown, n: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim().slice(0, n) : "").replace(/^(null|none|n\/a|unknown)$/i, "");
   const amount = parsePaise(str(j.total, 30).replace(/^(rs\.?|inr|₹)\s*/i, "").replace(/\/-$/, "")), date = parseDate(str(j.date, 20));
-  const out = { party: str(j.supplier, 80), billNo: str(j.billNo, 40), date: date && date <= today && Date.parse(today) - Date.parse(date) < 730 * 864e5 ? date : "", amount: amount && amount > 0 && amount < 1e11 ? amount : null };
+  const out = { party: str(j.supplier, 80), billNo: str(j.invoice_number, 40), date: date && date <= today && Date.parse(today) - Date.parse(date) < 730 * 864e5 ? date : "", amount: amount && amount > 0 && amount < 1e11 ? amount : null };
   if (!out.party && !out.amount) throw new UserError("Nothing could be read from that photo. Take it closer and in good light, or type the details.");
   return out;
 }
