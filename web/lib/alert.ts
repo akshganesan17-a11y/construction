@@ -34,10 +34,10 @@ export async function readMail(raw: Uint8Array | string): Promise<Mail> {
     genuine: bankDomains().some((b) => under(host, b)) && signedBy(m.headers, host) };
 }
 
-const VERB = /\b(debited|credited|withdrawn|deposited|(?:has|had) a (?:debit|credit))\b/gi;
+const VERB = /\b(debited|credited|withdrawn|deposited|(?:has|had) a (?:debit|credit)|you have (?:successfully )?(?:made|done) an? (?:online )?(?:(?:imps|neft|rtgs|upi|fund|bank) )?(?:payment|transfer|transaction))\b/gi;
 const MONEY = /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi;
 const ACCOUNT = /(your\s+(?:[\w.&-]+\s+){0,4}?)?(?:a\/c|acct|account)\b\.?\s*(?:no\.?|number)?\s*(?:ending)?\s*(?:with|in)?\s*[:-]?\s*([x*•.\d]*\d{3,})\b/gi;
-const DATE = /\b(?:on|dated?)[\s:]+(?:date\s+)?(\d{1,2}[-/. ](?:\d{1,2}|[a-z]{3,9})[-/., ]+\d{2,4}|\d{1,2}[a-z]{3}\d{2,4}|\d{4}-\d{2}-\d{2})/i;
+const DATE = /\b(?:on|dated?)[\s:]+(?:date\s+)?([a-z]{3,9} \d{1,2}, ?\d{4}|\d{1,2}[-/. ](?:\d{1,2}|[a-z]{3,9})[-/., ]+\d{2,4}|\d{1,2}[a-z]{3}\d{2,4}|\d{4}-\d{2}-\d{2})/i;
 const VPA = /\b([a-z0-9][a-z0-9._-]*@[a-z][a-z0-9]+)\b(?!\.[a-z])/i;
 const NAME = "([A-Za-z][A-Za-z0-9 .&'()-]{1,60}?)(?=\\s+(?:on|via|for|ref|upi|utr|imps|neft|rtgs|credited|is|has|towards|dated?|from|to|by|with)\\b|\\s*[;,(]|\\.\\s|\\.?$)";
 const ist = (d: Date) => new Date(+d + 19800000).toISOString().slice(0, 10);
@@ -49,13 +49,13 @@ export function readAlert(text: string, at: Date, pasted = false): Alert {
   for (const v of t.matchAll(VERB)) {
     const i = v.index!, from = Math.max(0, i - 160), near = t.slice(from, i + 300), before = t.slice(Math.max(0, i - 50), i).toLowerCase();
     if (/\b(will|shall|to|may|would|could|not|if|when|cannot|yet) (?:not )?(?:be |been |get )?$|\b(failed|declined|unsuccessful)\b/.test(before)) continue;
-    if (/^\W*(?:\w+\W+){0,6}?(failed|declined|unsuccessful|reversed)\b/i.test(t.slice(i + v[0].length, i + 90))) { seen ||= "It mentions a failed or reversed payment."; continue; }
+    if (/^\W*(?:\w+\W+){0,6}?(failed|declined|unsuccessful|reversed)\b/i.test(t.slice(i + v[0].length, i + 90)) || /(?<!\b(?:if|in case) (?:\w+ ){0,3})\b(?:it|payment|transaction|transfer) (?:has |was |is |has been )?(?:failed|declined|unsuccessful|reversed)\b/i.test(t.slice(i, i + 400))) { seen ||= "It mentions a failed or reversed payment."; continue; }
     const money = [...near.matchAll(MONEY)].filter((m) => !/\b(bal|balance|limit|charges?|fee)\b[^.;₹]{0,25}$/i.test(near.slice(0, m.index)));
     if (!money.length) continue;
     const gap = (m: RegExpMatchArray) => Math.abs(m.index! - (i - from));
     const best = money.sort((a, b) => gap(a) - gap(b))[0], amount = parsePaise(best[1]);
     if (!amount) continue;
-    const out = /debit|withdrawn/i.test(v[0]);
+    const out = /debit|withdrawn|you have/i.test(v[0]);
     // "credited to the beneficiary" is money leaving, worded from the other side. Too easy to get backwards.
     if (!out && (/\bbeneficiary\b|\bpayee\b/i.test(near) || /\bfrom your\b/i.test(near))) { seen ||= "It is not clear if this is money in or out."; continue; }
     const accounts = [...near.matchAll(ACCOUNT)];
@@ -75,7 +75,7 @@ export function readAlert(text: string, at: Date, pasted = false): Alert {
     const mode = rest.match(/\b(UPI|NEFT|IMPS|RTGS|NACH|ATM|cheque)\b/i)?.[1]?.toUpperCase() ?? "";
     const description = [mode, name, vpa, info].filter(Boolean).join("-") || t.slice(Math.max(0, i - 60), i + 80);
     const ref = t.slice(from, i + 500).match(/\b(?:ref(?:erence)?|utr|rrn|transaction id|txn id)\b[^\d;]{0,30}?\b([a-z]{0,8}\d{6,20})\b/i)?.[1] ?? rest.match(/\bupi\s*[:/-]\s*(\d{12})\b/i)?.[1] ?? "";
-    const got = ist(at), said = parseDate((rest.match(DATE)?.[1] ?? "").replace(/ +/g, "-")), days = said ? (Date.parse(got) - Date.parse(said)) / 864e5 : 99;
+    const got = ist(at), said = parseDate((rest.match(DATE)?.[1] ?? "").replace(/^([a-z]+) (\d+), ?(\d+)$/i, "$2-$1-$3").replace(/ +/g, "-")), days = said ? (Date.parse(got) - Date.parse(said)) / 864e5 : 99;
     const p = name || vpa || info ? findParty([name, vpa, info].filter(Boolean).join("-")) : { party: "Unknown", partyKey: "" };
     return { kind: "payment", payment: { amount: out ? -amount : amount, account: digits, date: said && days >= -1 && days <= (pasted ? 730 : 10) ? said : got, ref: ref.toUpperCase(), description: maskNumbers(description).slice(0, 300), ...p } };
   }
