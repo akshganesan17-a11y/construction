@@ -55,7 +55,8 @@ This works with the online app, not the laptop one. In **My account**, choose **
 
 - The sender must be a known Indian bank address or end in `.bank.in`, **and** Gmail must have confirmed the bank really signed it. Forged emails are refused.
 - Fixed rules read the amount, direction, account, date, name and reference. If anything is unclear, the email is listed as **Not read** and nothing is added.
-- Sign-in codes, offers, failed payments and "will be debited" notices are left out.
+- Only money moving in or out of a bank account counts. Credit card bills, card spending, loan and card accounts, due dates, monthly statements, sign-in codes, offers, failed payments and "will be debited" notices are left out. **Paying** a card bill from the bank account does count.
+- Wording the app has not seen, but which looks like a payment, is listed as **Not read**.
 - A payment that a newer statement does not show is marked **Not on statement**.
 
 Automatic forwarding from one mailbox to another is not supported: the check above can fail on forwarded emails. Run the helper on the mailbox the bank writes to.

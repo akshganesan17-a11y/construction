@@ -2,7 +2,7 @@
 // The steps are in MAIL.md. Keep this script private: it contains your code.
 const APP = "https://YOUR-APP-ADDRESS";
 const CODE = "PASTE-YOUR-CODE";
-const BANKS = "from:(hdfcbank OR icicibank OR icici.bank.in OR sbi OR axisbank OR axis.bank.in OR kotak OR indianbank OR iob OR canarabank OR kvb OR cityunionbank OR bank.in)";
+const BANKS = "from:(hdfcbank OR icicibank OR icici.bank.in OR sbi OR axisbank OR axis.bank.in OR kotak OR indianbank OR iob OR canarabank OR kvb OR cityunionbank OR yesbank OR idfcfirstbank OR federalbank OR unionbankofindia OR bankofbaroda OR pnb OR indusind OR rblbank OR southindianbank OR tmbank OR karnatakabank OR bankofindia OR centralbankofindia OR ucobank OR mahabank OR aubank OR bandhanbank OR dhanbank OR bank.in)";
 
 function start() {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));

@@ -18,20 +18,61 @@ describe("reading alerts", () => {
     ["Rs.500.00 is debited from your account ending 4321 towards VPA shop@okaxis (ANBU STORES) on 08-12-26. UPI transaction reference no.: 612345678901.", -50000, "4321", "ANBU STORES", "612345678901", "2026-12-08"],
     ["Rs.500.00 has been successfully credited to your HDFC Bank account ending in 4321. Transaction Details: Date: 08-12-26 Sender: LAKSHMI HOMES (VPA: client@okicici) UPI Reference No.: 612345678902", 50000, "4321", "LAKSHMI HOMES", "612345678902", "2026-12-08"],
     ["The amount credited/received is INR 2,50,000.00 in your account xxxx4321 on 08-DEC-2026 on account of NEFT Cr-ICIC0000001-LAKSHMI HOMES-STAGE 2-N700001. Balance in your account is INR 5,00,000.00", 25000000, "4321", "LAKSHMI HOMES", "", "2026-12-08"],
+    // ICICI style, from memory
+    ["Dear Customer, Your ICICI Bank Account XX321 has been debited with INR 500.00 on 08-Dec-26. Info: UPI-612345678901-ANBU STORES. The Available Balance is INR 9,000.00.", -50000, "321", "ANBU STORES", "612345678901", "2026-12-08"],
+    ["Dear Customer, You have made an online IMPS payment of Rs. 5,000.00 towards MURUGAN on Dec 07, 2026 at 04:15 p.m. from your ICICI Bank Savings Account XXXX4321. The Transaction ID is 634212345678.", -500000, "4321", "MURUGAN", "634212345678", "2026-12-07"],
+    ["Dear Customer, You have made an online NEFT payment of Rs 5,000.00 to ANBU PAINTS from your Account XXXXXXXX4321 on 08-Dec-26. Reference No. 0123456789.", -500000, "4321", "ANBU PAINTS", "0123456789", "2026-12-08"],
   ])("%s", (t, amount, account, party, ref, date) => expect(readAlert(t, at)).toMatchObject({ kind: "payment", payment: { amount, account, party, ref, date } }));
   it.each([
     "123456 is your OTP for a payment of Rs 500. Do not share it.",
     "Rs 5,000 will be debited from your account XX4321 on 10-12-26 for your SIP.",
     "Your December statement for account XX4321 is ready.",
     "Get a loan of Rs 5,00,000 credited quickly!",
+    "You have made a payment of Rs 5,000.00 towards your ICICI Bank Credit Card XX8888 on 08-Dec-26.",
+    "You have made an online payment of Rs 500.00 to ANBU from your Account XX4321. It has failed.",
+    "If you have made a payment of Rs 500.00 from your Account XX4321 by mistake, call us.",
     "Your payment of Rs 500 from account XX4321 could not be debited.",
   ])("leaves out: %s", (t) => expect(readAlert(t, at).kind).not.toBe("payment"));
+  // Many banks, from memory. Amount, account, name and reference must all be right.
+  it.each([
+    ["Your credit card bill payment: Rs 24,560.00 has been debited from your account XX4321 on 08-12-26 towards SBI CARD. Ref No 612345678901.", -2456000, "4321", "SBI CARD", "612345678901"],
+    ["Dear Customer, Your A/C XXXXX105560 has been credited by Rs 50,000.00 on 08/12/26 by transfer from LAKSHMI HOMES. Avl Bal Rs 95,000.00 -SBI", 5000000, "5560", "LAKSHMI HOMES", ""],
+    ["Dear Customer, your A/c X5560-debited by Rs.500.0 on 08Dec26 transfer to ANBU STORES Ref No 612345678901. If not done by you call 1800111109 -SBI", -50000, "5560", "ANBU STORES", "612345678901"],
+    ["INR 500.00 was debited from your A/c no. XX4321 on 08-12-26 at 16:15:00 IST. Transaction Info: UPI/P2M/612345678901/ANBU STORES. Axis Bank", -50000, "4321", "ANBU STORES", "612345678901"],
+    ["A/c *4321 debited Rs. 500.00 on 08-12-26 to ANBU STORES. UPI:612345678901. Not you? SMS BLOCK to 9289592895, Indian Bank", -50000, "4321", "ANBU STORES", "612345678901"],
+    ["Rs.500.00 paid thru A/C XX4321 on 08-12-26 16:15:00 to ANBU STORES, UPI Ref 612345678901. If not done, call Canara Bank", -50000, "4321", "ANBU STORES", "612345678901"],
+    ["Your A/c XX4321 has been Dr. with Rs 500.00 on 08-12-26 by UPI to ANBU STORES. - Union Bank", -50000, "4321", "ANBU STORES", ""],
+    ["Sent Rs.500.00 from Kotak Bank AC X4321 to anbu@ybl on 08-12-26.UPI Ref 612345678901. Not you, kotak.com", -50000, "4321", "anbu", "612345678901"],
+    ["You have received Rs 5,000.00 in your account XX4321 from LAKSHMI HOMES on 08-12-26 via NEFT. UTR SBIN12345678901.", 500000, "4321", "LAKSHMI HOMES", "SBIN12345678901"],
+    ["Your IDFC FIRST Bank account ending 4321 is debited by INR 500.00 on 08/12/26. Paid to ANBU STORES. New balance is INR 9,000.00", -50000, "4321", "ANBU STORES", ""],
+    ["Cheque no. 000123 for Rs 75,000.00 has been cleared from your account XX4321 on 08-12-26.", -7500000, "4321", "Unknown", ""],
+    ["Your EMI of Rs 18,500.00 for Loan XX5555 has been debited from your account XX4321 on 08-12-26.", -1850000, "4321", "Unknown", ""],
+  ])("any bank: %s", (t, amount, account, party, ref) => expect(readAlert(t, at)).toMatchObject({ kind: "payment", payment: { amount, account, party, ref, date: "2026-12-08" } }));
+  it.each([
+    "Your HDFC Bank Credit Card ending 8888 statement for December 2026 is ready. Total Amount Due Rs 24,560.00. Minimum Amount Due Rs 1,228.00. Payment Due Date 28-12-2026.",
+    "Dear Customer, your ICICI Bank Credit Card XX8888 bill of INR 24,560.00 is due on 28-Dec-26. Pay now to avoid charges. Ignore if already paid.",
+    "Payment of Rs 24,560.00 has been credited to your SBI Credit Card ending 8888 on 08-12-26. Thank you.",
+    "We have received payment of INR 24,560.00 towards your Axis Bank Credit Card no. XX8888 on 08-12-2026. It has been credited to your card account.",
+    "Dear Cardmember, Rs 24,560.00 was credited to your card account ending 8888 on 08-12-26.",
+    "Your AutoPay for Credit Card bill of Rs 24,560.00 will be debited from your account XX4321 on 28-12-26.",
+    "Refund of Rs 750.00 from AMAZON has been credited to your Credit Card ending 8888 on 08-12-26.",
+    "Your purchase of Rs 30,000 on Credit Card XX8888 can be converted to EMI. Processing fee Rs 199 debited to card account XX8888.",
+    "Your EMI of Rs 18,500.00 for Loan Account XX5555 is due on 10-12-26. Please keep enough balance in your account.",
+    "Rs 18,500.00 has been credited to your Loan Account XX5555 on 08-12-26.",
+    "Cashback of Rs 100 can be credited to your account XX4321 when you spend Rs 1,000.",
+    "Your e-statement for Account XX4321 for November 2026 is attached. Total debited Rs 3,45,000.00. Total credited Rs 4,00,000.00.",
+    "Your account XX4321 balance is Rs 9,000.00 as on 08-12-26.",
+    "A collect request of Rs 500.00 from ANBU@ybl is waiting. Your account XX4321 will be debited once you approve.",
+    "UPI mandate created for Rs 199.00 to NETFLIX from account XX4321. It will be debited every month.",
+  ])("not a bank payment: %s", (t) => expect(readAlert(t, at).kind).toBe("ignore"));
+  it("lists wording it has not seen, so nothing goes missing silently", () => expect(readAlert("Transfer of Rs 500.00 done. Account XX4321 used. Paid: ANBU STORES.", at)).toMatchObject({ kind: "unread", why: expect.stringMatching(/new to the app/) }));
   it("leaves out credit cards, and lists debit card payments as not read", () => {
     expect(readAlert("Rs.500.00 is debited from your HDFC Bank RuPay Credit Card ending 8888 towards VPA shop@okaxis on 08-12-26.", at).kind).toBe("ignore");
     expect(readAlert("Thank you for using HDFC Bank Debit Card ending 9999 for Rs 1200.00 at KAVERI HARDWARE on 08-12-2026.", at).kind).toBe("unread");
   });
   it("does not guess when the direction is unclear", () => expect(readAlert("Rs 500.00 credited to beneficiary ANBU a/c no. XX99 from your a/c XX4321 via IMPS on 08-12-26", at).kind).toBe("unread"));
   it("does not count a failed payment", () => expect(readAlert("Rs 500.00 debited from your account XX4321 has failed and will be returned.", at).kind).not.toBe("payment"));
+  it("is not put off by standard advice about failed payments", () => expect(readAlert("Rs.500.00 has been debited from account 4321 to VPA a.shop@ybl A SHOP on 08-12-26. If the transaction has failed, the money comes back in 3 days.", at).kind).toBe("payment"));
   it("uses the day it arrived when the date is missing or odd", () => {
     for (const x of ["", " on 01-01-20"]) expect(readAlert(`Rs.900 has been debited from account 4321 to VPA a.b@ybl${x}.`, new Date("2026-12-07T20:00:00Z"))).toMatchObject({ payment: { date: "2026-12-08", amount: -90000 } });
   });
