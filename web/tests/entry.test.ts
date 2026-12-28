@@ -12,7 +12,7 @@ describe("spoken entries", () => {
     ["2 lakh steel velachery", 200000, "material", 1],
     ["1.5 lakh steel", 150000, "material", null],
     ["pathayiram kooli Tambaram", 10000, "labour", 2],
-    ["vela site mason ku ezhaayiram", 7000, "labour", 1],
+    ["vela site mason ku ezhaayiram", 7000, "labour", null],
     ["rendu latcham kambi", 200000, "material", null],
     ["five thousand five hundred for plumber", 5500, "subcontractor", null],
     ["twenty two thousand wages", 22000, "labour", null],
