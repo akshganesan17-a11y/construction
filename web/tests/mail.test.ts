@@ -101,6 +101,13 @@ describe("in the books", () => {
     await expect(m.removeStray(d, B, t.id)).rejects.toThrow();
     await m.removeStray(d, A, t.id); expect(await of(-64000)).toEqual([]);
   });
+  it("keeps the date of an older email that is pasted", async () => {
+    const day = new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10), [y, mo, dd] = day.split("-");
+    // The layout of a real HDFC email, with invented details.
+    const text = `Dear Customer,\n\nGreetings from HDFC Bank!\n\nRs.313.50 is debited from your account ending 4321 towards VPA Cafe.payu@mairtel (Cafe) on ${dd}-${mo}-${y.slice(2)}.\n\nUPI transaction reference no.: 395500000017.\n\nIf you did not authorize this transaction, please report it immediately at:\na. When in India (Toll free): 1800 258 6161\nc. Or SMS 'BLOCK UPI' to 7308080808.\n\nWarm regards,\nHDFC Bank`;
+    expect(await m.pasteMail(d, A, text)).toBe("added"); expect(await m.pasteMail(d, A, text)).toBe("known");
+    expect(await of(-31350)).toMatchObject([{ date: day, party: "Cafe", ref: "395500000017" }]);
+  });
   it("holds emails for an unknown account until it is added", async () => {
     expect(await send(upi("77.00", "w@ybl", "688888888888", "15-12-26", "9876"))).toBe("no_account"); expect(await of(-7700)).toEqual([]);
     await s.addAccount(d, A, "SBI 9876"); expect(await m.placeWaiting(d, A)).toBe(1); expect(await of(-7700)).toMatchObject([{ account: "SBI 9876" }]);

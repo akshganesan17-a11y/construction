@@ -5,7 +5,7 @@ import { parsePaise } from "./money";
 /** Reads one bank alert email. Fixed rules only: anything unclear is reported as unread, never guessed. */
 export type Payment = { amount: number; account: string; date: string; ref: string; description: string; party: string; partyKey: string };
 export type Alert = { kind: "payment"; payment: Payment } | { kind: "ignore" } | { kind: "unread"; why: string };
-export type Mail = { id: string; from: string; subject: string; at: Date; text: string; genuine: boolean };
+export type Mail = { id: string; from: string; subject: string; at: Date; text: string; genuine: boolean; pasted?: boolean };
 
 /** Indian banks are moving to .bank.in, which only banks can register. Older addresses are listed one by one. */
 const BANKS = ["hdfcbank.net", "hdfcbank.com", "icicibank.com", "sbi.co.in", "axisbank.com", "kotak.com", "indianbank.co.in", "iob.in", "canarabank.com", "kvbmail.com", "cityunionbank.com", "cityunionbank.in", "yesbank.in", "idfcfirstbank.com", "federalbank.co.in", "unionbankofindia.com", "bankofbaroda.com", "pnb.co.in", "indusind.com"];
@@ -42,7 +42,8 @@ const VPA = /\b([a-z0-9][a-z0-9._-]*@[a-z][a-z0-9]+)\b(?!\.[a-z])/i;
 const NAME = "([A-Za-z][A-Za-z0-9 .&'()-]{1,60}?)(?=\\s+(?:on|via|for|ref|upi|utr|imps|neft|rtgs|credited|is|has|towards|dated?|from|to|by|with)\\b|\\s*[;,(]|\\.\\s|\\.?$)";
 const ist = (d: Date) => new Date(+d + 19800000).toISOString().slice(0, 10);
 
-export function readAlert(text: string, at: Date): Alert {
+/** `pasted`: we do not know when it arrived, so an older date in the text is trusted. */
+export function readAlert(text: string, at: Date, pasted = false): Alert {
   const t = tidy(text);
   let seen = "";
   for (const v of t.matchAll(VERB)) {
@@ -76,7 +77,7 @@ export function readAlert(text: string, at: Date): Alert {
     const ref = t.slice(from, i + 500).match(/\b(?:ref(?:erence)?|utr|rrn|transaction id|txn id)\b[^\d;]{0,30}?\b([a-z]{0,8}\d{6,20})\b/i)?.[1] ?? rest.match(/\bupi\s*[:/-]\s*(\d{12})\b/i)?.[1] ?? "";
     const got = ist(at), said = parseDate((rest.match(DATE)?.[1] ?? "").replace(/ +/g, "-")), days = said ? (Date.parse(got) - Date.parse(said)) / 864e5 : 99;
     const p = name || vpa || info ? findParty([name, vpa, info].filter(Boolean).join("-")) : { party: "Unknown", partyKey: "" };
-    return { kind: "payment", payment: { amount: out ? -amount : amount, account: digits, date: said && days >= -1 && days <= 10 ? said : got, ref: ref.toUpperCase(), description: maskNumbers(description).slice(0, 300), ...p } };
+    return { kind: "payment", payment: { amount: out ? -amount : amount, account: digits, date: said && days >= -1 && days <= (pasted ? 730 : 10) ? said : got, ref: ref.toUpperCase(), description: maskNumbers(description).slice(0, 300), ...p } };
   }
   if (!seen && /\bdebit card\b[^.]{0,80}(?:rs\.?|inr|₹)\s*[\d,]+/i.test(t) && !/\b(otp|one time password|offer|declined|failed)\b/i.test(t)) seen = "A debit card payment. The email names the card, not the account.";
   return seen ? { kind: "unread", why: seen } : { kind: "ignore" };
