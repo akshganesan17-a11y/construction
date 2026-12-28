@@ -2,6 +2,7 @@ import * as XLSX from "@e965/xlsx";
 import { category } from "./categories";
 import { inr } from "./money";
 import type { Report, Txn } from "./service";
+import type { Work } from "./wages";
 import type { Bill, Cash } from "./cash";
 
 export const day = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -18,7 +19,7 @@ export function reportText(firm: string, r: Report): string {
   ].join("\n");
 }
 
-export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bills: Bill[]): Uint8Array {
+export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bills: Bill[], work: Work[] = []): Uint8Array {
   const rs = (p: number) => p / 100;
   const wb = XLSX.utils.book_new();
   const add = (name: string, rows: unknown[][], widths: number[]) => {
@@ -40,12 +41,13 @@ export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bil
       t.amount < 0 ? rs(s.amount) : null, t.amount > 0 ? rs(s.amount) : null, t.note])),
   ], [12, 18, 26, 46, 18, 20, 24, 18, 10, 9, 18, 13, 13, 24]);
   add("Cash", [
-    ["Date", "Person", "Type", "Category", "Site", "Amount", "Status", "Note"],
-    ...cash.filter((c) => c.kind !== "request" && c.status !== "cancelled").reverse().map((c) => [c.date, c.person, { given: "Cash given", returned: "Cash returned", spent: "Spent", request: "" }[c.kind], c.category ? category(c.category)!.label : "", c.site ?? "", rs(c.amount), { ok: "Accepted", pending: "To check", rejected: "Sent back", cancelled: "" }[c.status], c.note]),
-  ], [12, 20, 14, 20, 20, 13, 12, 34]);
+    ["Date", "Person", "Type", "Category", "Paid to", "Site", "Amount", "Status", "Note"],
+    ...cash.filter((c) => c.kind !== "request" && c.status !== "cancelled").reverse().map((c) => [c.date, c.person, { given: "Cash given", returned: "Cash returned", spent: "Spent", request: "" }[c.kind], c.category ? category(c.category)!.label : "", c.payee ?? "", c.site ?? "", rs(c.amount), { ok: "Accepted", pending: "To check", rejected: "Sent back", cancelled: "" }[c.status], c.note]),
+  ], [12, 20, 14, 20, 24, 20, 13, 12, 34]);
   add("Bills", [
     ["Bill date", "Due", "Type", "Party", "Bill no.", "Site", "Category", "Amount", "Still due", "Status"],
     ...bills.map((b) => [b.date, b.due ?? "", b.kind === "payable" ? "To pay" : "From client", b.party, b.billNo, b.site, category(b.category)!.label, rs(b.amount), rs(b.left), b.closed ? "Closed" : b.left ? "Open" : "Settled"]),
   ], [12, 12, 12, 26, 14, 20, 18, 13, 13, 10]);
+  add("Wages", [["Date", "Worker", "Type", "Site", "People or days", "Daily rate", "Earned", "Marked by"], ...work.map((w) => [w.date, w.name, w.item, w.site, w.count, w.rate === null ? null : rs(w.rate), w.rate === null ? null : rs(Math.round(w.count * w.rate)), w.by])], [12, 24, 16, 20, 15, 12, 13, 18]);
   return new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
 }

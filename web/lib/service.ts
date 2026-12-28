@@ -157,7 +157,7 @@ export async function openCount(d: Db, a: Actor) {
 }
 
 /** Names are matched without regard to capitals or extra spaces, so the same firm is not saved twice. */
-async function savePayee(q: Sql, a: Actor, kind: string, name: string) {
+export async function savePayee(q: Sql, a: Actor, kind: string, name: string) {
   if (!DETAILS[kind]?.payee) throw new UserError("Choose what this payment was for.");
   const n = named(name, "person or company");
   const [made] = await q("insert into payee (firm_id, kind, name) values ($1,$2,$3) on conflict do nothing returning id", [a.firmId, kind, n]);
@@ -177,13 +177,16 @@ export async function renamePayee(d: Db, a: Actor, id: number, name: string) {
     if ((await q("select 1 from payee where firm_id=$1 and kind=$2 and lower(name)=lower($3) and id<>$4", [a.firmId, old.kind, n, id])).length) throw new UserError("You already have that name.");
     if (old.name === n) return;
     await q("update payee set name=$3 where firm_id=$1 and id=$2", [a.firmId, id, n]);
+    await q("update bill set party=$3 where firm_id=$1 and payee_id=$2", [a.firmId, id, n]);
     await log(q, a, "Renamed", `${old.name} to ${n}`);
   });
 }
-export type Payee = { id: number; kind: string; name: string; paid: number };
-/** The ones paid most recently come first. `paid` is from the bank only. */
-export const payees = async (d: Db, a: Actor): Promise<Payee[]> => (office(a), (await d.q(`select c.id, c.kind, c.name, coalesce(sum(l.amount),0) as paid from payee c left join allocation l on l.payee_id=c.id left join bank_txn t on t.id=l.txn_id
-  where c.firm_id=$1 group by c.id, c.kind, c.name order by max(t.txn_date) desc nulls last, c.name`, [a.firmId])).map((r) => ({ id: Number(r.id), kind: r.kind as string, name: r.name as string, paid: Number(r.paid) })));
+export type Payee = { kind: string; name: string };
+/** Names only, for everyone who records payments. The ones paid most recently come first. */
+export const payees = async (d: Db, a: Actor): Promise<Payee[]> => d.q(`select p.kind, p.name from payee p where p.firm_id=$1 order by greatest(
+  (select max(t.txn_date) from allocation l join bank_txn t on t.id=l.txn_id where l.payee_id=p.id), (select max(c.entry_date) from cash_entry c where c.payee_id=p.id)) desc nulls last, p.name`, [a.firmId]);
+/** Whose bill it is. A payment for a bill always belongs to them. */
+export const billPayee = async (q: Sql, a: Actor, id: number) => { const [b] = await q("select payee_id from bill where firm_id=$1 and id=$2", [a.firmId, id]); return b?.payee_id ? Number(b.payee_id) : null; };
 export type Known = { payees: Payee[]; items: { category: string; item: string; unit: string }[] };
 /** Everything the firm has used before, latest first, to offer again. */
 export const known = async (d: Db, a: Actor): Promise<Known> => ({ payees: await payees(d, a),
@@ -197,7 +200,7 @@ async function details(q: Sql, a: Actor, s: Split) {
   if (qty !== null && (!Number.isFinite(qty) || qty < 0.001 || qty > 1e9)) throw new UserError("Check the quantity. Use a number, such as 50 or 2.5.");
   const unit = x?.qty && UNITS.includes(s.unit ?? "") ? s.unit! : "";
   if (qty !== null && !unit) throw new UserError("Choose the unit for the quantity.");
-  return { payee: x?.payee && s.payee?.trim() ? (await savePayee(q, a, s.category, s.payee)).id : null, item, qty, unit };
+  return { payee: (s.billId && (await billPayee(q, a, s.billId))) || (x?.payee && s.payee?.trim() ? (await savePayee(q, a, s.category, s.payee)).id : null), item, qty, unit };
 }
 
 export async function explain(d: Db, a: Actor, txnId: number, splits: Split[], note = "") {

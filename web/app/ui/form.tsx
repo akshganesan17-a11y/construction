@@ -3,7 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { startTransition, useActionState, useRef, useState, type ReactNode } from "react";
 import type { State } from "../actions";
 import { newKey, shrink } from "../client";
-import { Button, Notice, type Variant } from "./basics";
+import { Button, Field, Notice, type Variant } from "./basics";
 import { Icon } from "./icons";
 import { useCloseSheet } from "./sheet";
 import { useToast } from "./toast";
@@ -44,4 +44,14 @@ export function FileField({ name, label, accept, hint, camera, required, onPick 
   const [file, setFile] = useState(""), input = useRef<HTMLInputElement>(null);
   const take = () => { const f = input.current?.files?.[0] ?? null; setFile(f?.name ?? ""); onPick?.(f); };
   return <div className="file"><label className={file ? "picked" : ""}><input ref={(el) => { input.current = el; const reset = () => setFile(""); el?.form?.addEventListener("reset", reset); return () => el?.form?.removeEventListener("reset", reset); }} type="file" name={name} accept={accept} required={required} onChange={take} /><Icon name={file ? "check" : camera ? "camera" : "file"} /><span><b>{file || label}</b>{file && <small>Tap to change</small>}</span></label>{hint && <small>{hint}</small>}</div>;
+}
+export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const unique = (l: string[]) => l.filter((x, i) => x && l.findIndex((y) => same(x, y)) === i);
+/** One tap for something used before, or a box for something new, which is offered next time. */
+export function Pick({ label, fresh, value, options, onChange }: { label: string; fresh: string; value: string; options: string[]; onChange: (v: string) => void }) {
+  const [adding, setAdding] = useState(!options.length), input = useRef<HTMLInputElement>(null), chosen = options.find((o) => same(o, value)), open = adding || (!!value && !chosen);
+  const add = () => { setAdding(true); onChange(""); setTimeout(() => input.current?.focus()); }, pick = (v: string) => { setAdding(false); onChange(v); };
+  return <>{options.length > 8 ? <Field label={`${label} (optional)`}><select value={open ? "+" : chosen ?? ""} onChange={(e) => (e.target.value === "+" ? add() : pick(e.target.value))}><option value="">Not chosen</option>{options.map((o) => <option key={o}>{o}</option>)}<option value="+">Add new</option></select></Field>
+    : options.length > 0 && <Chips label={`${label} (optional)`} value={open ? null : chosen ?? null} items={options.map((o) => ({ id: o, text: o }))} onPick={(o) => pick(o === chosen && !open ? "" : o)} more={open ? undefined : add} moreText="Add new" />}
+    {open && <Field label={options.length ? fresh : `${label} (optional)`} hint="Saved for next time."><input ref={input} value={value} maxLength={60} onChange={(e) => onChange(e.target.value)} /></Field>}</>;
 }
