@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import * as auth from "@/lib/auth";
 import * as svc from "@/lib/service";
+import { markWork, setAdvance, setRate } from "@/lib/wages";
 import { setAgreement } from "@/lib/owed";
 import * as cash from "@/lib/cash";
 import { hear, readBill, understand, type BillDraft } from "@/lib/ai";
@@ -117,6 +118,12 @@ export async function agreementAction(_: State, f: FormData): Promise<State> {
   const u = await requireUser(), get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
   return attempt(async () => { const amount = get("amount"); await setAgreement(await db(), u, id(f, "id") ?? 0, id(f, "site") ?? 0, amount, get("before") ?? 0); return amount === null ? "Agreed amount removed" : "Agreed amount saved"; });
 }
+export async function markAction(date: string, site: number, lines: { name: string; item: string; count: string; rate: string }[]): Promise<State> {
+  const u = await requireUser();
+  return attempt(async () => markWork(await db(), u, String(date), Number(site), (Array.isArray(lines) ? lines : []).map((l) => ({ name: String(l.name).slice(0, 200), item: String(l.item), count: Number(l.count), rate: String(l.rate ?? "").trim() ? parsePaise(String(l.rate)) ?? NaN : null }))));
+}
+export async function rateAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setRate(await db(), u, id(f, "id") ?? 0, text(f, "item"), parsePaise(text(f, "rate")) ?? NaN, text(f, "from")); return "Rate saved"; }); }
+export async function advanceAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setAdvance(await db(), u, id(f, "id") ?? 0, text(f, "amount").trim() ? parsePaise(text(f, "amount")) ?? NaN : 0); return "Advance saved"; }); }
 /** Emails that were waiting for these digits come in at once. */
 const placed = async (u: svc.Actor, said: string) => { const n = await mail.placeWaiting(await db(), u); return n ? `${said}, with ${n} ${n === 1 ? "payment" : "payments"} from email` : said; };
 export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }

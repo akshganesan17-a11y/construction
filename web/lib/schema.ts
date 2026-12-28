@@ -117,10 +117,19 @@ create table agreement (
   firm_id bigint not null references firm, payee_id bigint not null, site_id bigint not null, amount bigint not null check (amount > 0), paid_before bigint not null default 0 check (paid_before >= 0),
   primary key (payee_id, site_id), foreign key (firm_id, payee_id) references payee (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id));
 `;
+const V8 = `
+alter table payee add column old_advance bigint not null default 0 check (old_advance >= 0);
+create table day_rate (firm_id bigint not null references firm, payee_id bigint not null, item text not null, rate bigint not null check (rate > 0), primary key (payee_id, item), foreign key (firm_id, payee_id) references payee (firm_id, id));
+create table work_day (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, payee_id bigint not null, site_id bigint not null, work_date date not null, item text not null default '',
+  count numeric(5,1) not null check (count > 0), rate bigint check (rate > 0), created_by bigint not null, created_at timestamptz not null default now(),
+  unique (payee_id, site_id, work_date, item), foreign key (firm_id, payee_id) references payee (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id), foreign key (firm_id, created_by) references app_user (firm_id, id));
+create index work_day_i on work_day (firm_id, work_date);
+`;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK];
