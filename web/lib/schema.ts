@@ -1,0 +1,78 @@
+const V1 = `
+create table if not exists firm (id bigint generated always as identity primary key, name text not null, created_at timestamptz not null default now());
+create table if not exists app_user (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm,
+  name text not null, email text not null unique, password_hash text not null,
+  role text not null check (role in ('owner','accountant')), active boolean not null default true, unique (firm_id, id));
+create table if not exists session (token_hash text primary key, user_id bigint not null references app_user, expires_at timestamptz not null);
+create table if not exists login_attempt (email text not null, at timestamptz not null default now());
+create index if not exists login_attempt_i on login_attempt (email, at);
+create table if not exists site (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm,
+  name text not null, active boolean not null default true, unique (firm_id, id), unique (firm_id, name));
+create table if not exists bank_account (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm,
+  name text not null, unique (firm_id, id), unique (firm_id, name));
+create table if not exists import_batch (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, account_id bigint not null,
+  file_name text not null, row_count int not null, new_count int not null, user_id bigint not null, created_at timestamptz not null default now(),
+  unique (firm_id, id), foreign key (firm_id, account_id) references bank_account (firm_id, id));
+create table if not exists bank_txn (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, account_id bigint not null, import_id bigint not null,
+  txn_date date not null, seq int not null, description text not null, ref text not null, party text not null, party_key text not null,
+  amount bigint not null check (amount <> 0), balance bigint, fingerprint text not null,
+  status text not null default 'open' check (status in ('open','done')), flagged boolean not null default false, note text not null default '',
+  unique (firm_id, id), unique (account_id, fingerprint),
+  foreign key (firm_id, account_id) references bank_account (firm_id, id),
+  foreign key (firm_id, import_id) references import_batch (firm_id, id));
+create index if not exists bank_txn_i on bank_txn (firm_id, txn_date);
+create table if not exists allocation (
+  id bigint generated always as identity primary key, firm_id bigint not null, txn_id bigint not null, site_id bigint,
+  category text not null, amount bigint not null check (amount > 0),
+  foreign key (firm_id, txn_id) references bank_txn (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id));
+create index if not exists allocation_i on allocation (firm_id, txn_id);
+create table if not exists vendor_rule (
+  firm_id bigint not null references firm, party_key text not null, direction text not null check (direction in ('in','out')),
+  category text not null, site_id bigint, times int not null default 1,
+  primary key (firm_id, party_key, direction), foreign key (firm_id, site_id) references site (firm_id, id));
+create table if not exists audit_log (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, user_id bigint not null,
+  action text not null, txn_id bigint, detail text not null default '', at timestamptz not null default now());
+`;
+
+const V2 = `
+alter table app_user drop constraint app_user_role_check;
+alter table app_user add constraint app_user_role_check check (role in ('owner','accountant','supervisor'));
+alter table app_user add column recovery_hash text;
+alter table site add column contract_value bigint check (contract_value >= 0), add column budget bigint check (budget >= 0),
+  add column cost_to_finish bigint check (cost_to_finish >= 0), add column estimate_at date;
+create table photo (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, user_id bigint not null,
+  data bytea not null, created_at timestamptz not null default now(), unique (firm_id, id));
+create table bill (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, kind text not null check (kind in ('payable','receivable')),
+  party text not null, site_id bigint not null, category text not null, bill_no text not null default '', bill_date date not null, due_date date,
+  amount bigint not null check (amount > 0), note text not null default '', closed boolean not null default false, photo_id bigint, created_by bigint not null,
+  unique (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id), foreign key (firm_id, photo_id) references photo (firm_id, id));
+alter table allocation add column person_id bigint, add column bill_id bigint,
+  add foreign key (firm_id, person_id) references app_user (firm_id, id), add foreign key (firm_id, bill_id) references bill (firm_id, id);
+create index allocation_bill on allocation (firm_id, bill_id);
+alter table vendor_rule add column person_id bigint, add foreign key (firm_id, person_id) references app_user (firm_id, id);
+create table cash_entry (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, person_id bigint not null,
+  kind text not null check (kind in ('given','spent','returned','request')), entry_date date not null, site_id bigint, category text,
+  amount bigint not null check (amount > 0), note text not null default '', status text not null check (status in ('pending','ok','rejected','cancelled')),
+  reason text not null default '', bill_id bigint, photo_id bigint, client_key text not null, created_by bigint not null, created_at timestamptz not null default now(),
+  unique (firm_id, client_key), foreign key (firm_id, person_id) references app_user (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id),
+  foreign key (firm_id, bill_id) references bill (firm_id, id), foreign key (firm_id, photo_id) references photo (firm_id, id));
+create index cash_entry_i on cash_entry (firm_id, person_id, entry_date);
+create table ai_use (user_id bigint not null references app_user, at timestamptz not null default now());
+create index ai_use_i on ai_use (user_id, at);
+`;
+/** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
+const LOCK = `do $$ declare t record; begin
+  for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
+    execute format('alter table %I enable row level security', t.tablename);
+  end loop; end $$;`;
+/** Add new steps at the end. Never edit one that has been released. */
+export const MIGRATIONS = [V1, V2 + LOCK];
