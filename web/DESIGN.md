@@ -60,12 +60,16 @@ One family: **Anek Tamil** (Latin and Tamil). Weights: 400 text, 600 (`--medium`
 | `useToast` | Confirms a finished action | Top of the screen, so it never covers a button. 4 seconds, 8 for errors |
 | `Empty` | Nothing to show | Says why, and offers the next step |
 | `Skeleton` | Loading a page | Shown at once through `loading.tsx` |
+| `Notifications` | Turning phone notifications on or off | Only in My account. Asks the phone for permission only after a tap |
 | `Meter` | Share of a budget or cash | Always with the figure in words. Amber from 80%, red over 100% |
 
 **Cards are not part of this system.** Use a section title, rows and space. Removing something always asks first, in a sheet, with a `danger` button that names the action.
 
 ## Words
 Short, friendly, action first. "Save and next", not "Submit". Buttons say what happens. Errors say what to do next and that nothing was lost. Money is `₹3,74,167`. Dates are `8 Dec`. No "please", no exclamation marks, no blame.
+
+## Notifications
+One question the person can answer now, with the amount and name first: "₹18,000 paid to Murugan. What was it for?" A newer one replaces the older one. Quiet from 10 at night to 7 in the morning, and one reminder in the evening only if something is waiting. Never for news or offers.
 
 ## Every screen, before it is finished
 1. One primary action, and the most important information first.

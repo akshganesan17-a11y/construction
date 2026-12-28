@@ -78,10 +78,18 @@ create table mail_in (
   body text not null default '', payment jsonb, txn_id bigint, unique (firm_id, mail_key), foreign key (firm_id, txn_id) references bank_txn (firm_id, id));
 create index mail_in_i on mail_in (firm_id, received_at);
 `;
+const V4 = `
+create table push_key (id int primary key check (id = 1), public_key text not null, private_key text not null);
+create table push_device (
+  endpoint text primary key, session_hash text not null references session on delete cascade, user_id bigint not null references app_user,
+  p256dh text not null, auth text not null, created_at timestamptz not null default now());
+create index push_device_i on push_device (user_id);
+alter table firm add column reminded_on date;
+`;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK];

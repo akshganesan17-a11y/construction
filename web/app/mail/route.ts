@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { readMail } from "@/lib/alert";
 import { mailOwner, receive } from "@/lib/mail";
+import { paymentArrived } from "@/lib/push";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 const LIMIT = 1_500_000;
 /** A mailbox helper posts one complete email here, with the firm's code. See MAIL.md. */
 export async function POST(req: Request) {
@@ -15,6 +17,6 @@ export async function POST(req: Request) {
   const mail = await readMail(raw).catch(() => null);
   if (!mail) return say("ignored");
   const r = await receive(d, owner, mail);
-  if (r === "added") revalidatePath("/", "layout");
+  if (r === "added") { revalidatePath("/", "layout"); after(() => paymentArrived(d, owner, mail.at).catch((e) => console.error("Notification failed:", (e as Error).message))); }
   return say(r);
 }

@@ -24,8 +24,8 @@ const label = (s: { category: string; site?: string | null; person?: string | nu
 const fits = (bills: Bill[], p: Part) => bills.filter((b) => b.siteId === p.siteId && (b.id === p.billId || (b.left > 0 && (b.kind === "receivable" ? p.category === "client" : category(p.category)?.dir === "out" && category(p.category)?.effect === "spend"))));
 
 /** `queue` is the to-explain list: saving moves straight on to the next payment. */
-export function PaymentList({ list, queue, ...shared }: { list: Txn[]; queue?: boolean } & Shared) {
-  const [at, setAt] = useState<number | null>(null), [gone, setGone] = useState<number[]>([]), toast = useToast(), [, go] = useTransition();
+export function PaymentList({ list, queue, start = null, ...shared }: { list: Txn[]; queue?: boolean; start?: number | null } & Shared) {
+  const [at, setAt] = useState<number | null>(start), [gone, setGone] = useState<number[]>([]), toast = useToast(), [, go] = useTransition();
   const i = list.findIndex((t) => t.id === at), shown = useRef<Txn | null>(null);
   if (i >= 0) shown.current = list[i];
   const t = shown.current, next = queue && list.length > 1 ? list[(i + 1) % list.length].id : null;
