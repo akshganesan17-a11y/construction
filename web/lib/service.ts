@@ -44,6 +44,20 @@ export async function addAccount(d: Db, a: Actor, name: string) {
   await log(d.q, a, "Added bank account", n);
   return Number(r[0].id);
 }
+/** The digits in the name link bank emails to the account, so it must be possible to add them later. */
+export async function renameAccount(d: Db, a: Actor, id: number, name: string) {
+  office(a);
+  const n = named(name, "bank account");
+  if (/\d{7,}/.test(n)) throw new UserError("Use only the last 4 digits of the account number.");
+  await d.tx(async (q) => {
+    const [old] = await q("select name from bank_account where firm_id=$1 and id=$2 for update", [a.firmId, id]);
+    if (!old) throw new UserError("Choose a bank account.");
+    if (old.name === n) return;
+    if ((await q("select 1 from bank_account where firm_id=$1 and name=$2 and id<>$3", [a.firmId, n, id])).length) throw new UserError("You already have an account with that name.");
+    await q("update bank_account set name=$3 where firm_id=$1 and id=$2", [a.firmId, id, n]);
+    await log(q, a, "Renamed bank account", `${old.name} to ${n}`);
+  });
+}
 export const sites = async (d: Db, a: Actor) =>
   (await d.q("select id, name, active from site where firm_id=$1 order by active desc, name", [a.firmId]))
     .map((s) => ({ id: Number(s.id), name: s.name as string, active: s.active as boolean }));

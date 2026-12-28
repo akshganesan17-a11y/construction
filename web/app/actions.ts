@@ -110,7 +110,10 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
 }
 
 export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
-export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); const n = await mail.placeWaiting(await db(), u); return n ? `Account added, with ${n} ${n === 1 ? "payment" : "payments"} from email` : "Account added"; }); }
+/** Emails that were waiting for these digits come in at once. */
+const placed = async (u: svc.Actor, said: string) => { const n = await mail.placeWaiting(await db(), u); return n ? `${said}, with ${n} ${n === 1 ? "payment" : "payments"} from email` : said; };
+export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }
+export async function renameAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.renameAccount(await db(), u, Number(f.get("id")), text(f, "name")); return placed(u, "Account saved"); }); }
 
 /** `hello`: send a first notification, so the person sees that it works. */
 export async function addDeviceAction(device: string, hello: boolean): Promise<State> {

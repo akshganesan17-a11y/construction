@@ -1,3 +1,4 @@
+import { readAlert } from "./alert";
 import { extractTextItems, getDocumentProxy } from "unpdf";
 import { detectMapping, parseDate, StatementError } from "./statement";
 
@@ -53,6 +54,9 @@ export async function readPdf(data: Uint8Array, password?: string): Promise<stri
     const m = detectMapping([cols.map((c) => c.text)]);
     if (m && m.balance !== undefined) { head = cols; start = i + span; break; }
   }
+  // People export one alert email as a PDF and try it here.
+  if (!head && readAlert(lines.map((l) => l.cells.map((c) => c.text).join(" ")).join(" "), new Date(), true).kind === "payment")
+    throw new StatementError("This is an email about one payment, not a statement. Copy its text, then open Bank emails and choose Paste an email.");
   if (!head) throw new StatementError("The transaction table was not found in this PDF. Download the Excel or CSV version from your bank.");
   const map = detectMapping([head.map((c) => c.text)])!, cols = head;
   const isText = new Set([map.description, map.ref]), title = new Set(cols.map((c) => c.text));

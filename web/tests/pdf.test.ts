@@ -13,6 +13,7 @@ it.each(["plain", "wrap"])("reads every row of the %s layout", async (n) => {
   expect(p.rows[0]).toMatchObject({ date: "2026-11-01", ref: "500000000001", party: "VENDOR B TRADERS" });
   expect(p.rows.map((r) => r.description).join()).not.toMatch(/computer|Page|Narration|Description/);
 });
+it("says so when the PDF is one payment email", async () => { await expect(readPdf(file("email"))).rejects.toThrow(/about one payment.*Paste an email/); });
 it("asks for a password, then opens", async () => {
   await expect(readPdf(file("locked"))).rejects.toThrow(/has a password/);
   await expect(readPdf(file("locked"), "nope")).rejects.toThrow(/not right/);
