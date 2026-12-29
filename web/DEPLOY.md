@@ -33,7 +33,7 @@ You don't create any tables. The app does that on first use, and closes them to 
 | `DATABASE_URL` | the Supabase address |
 | `SIGNUP_CODE` | a long private word you make up |
 | `GROQ_API_KEY` | the Groq key, if you want voice |
-| `AI_VISION_MODEL` | optional: a Groq model that reads pictures, to turn on bill photos |
+| `AI_VISION_MODEL` | not needed: the app reads bill photos itself. `off` hides it |
 | `DATABASE_CA` | recommended: the certificate text from Supabase, Database settings, SSL |
 
 5. Click **Deploy**.

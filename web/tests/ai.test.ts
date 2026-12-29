@@ -15,9 +15,9 @@ beforeAll(async () => {
 afterAll(() => srv.close());
 beforeEach(() => { seen = []; for (const k of ["GROQ_API_KEY", "AI_BASE_URL", "AI_TEXT_MODEL", "AI_VOICE_MODEL", "AI_VISION_MODEL"]) delete process.env[k]; process.env.AI_PROVIDER = "ollama"; process.env.OLLAMA_URL = `http://127.0.0.1:${(srv.address() as any).port}/`; });
 it("is chosen by settings", () => {
-  expect(aiSetup()).toMatchObject({ local: true, text: "gemma4:e2b", voice: "gemma4:e2b", vision: "gemma4:e2b" });
+  expect(aiSetup()).toMatchObject({ local: true, text: "gemma4:e2b", voice: "gemma4:e2b", vision: "" });
   process.env.AI_VOICE_MODEL = "off"; expect(voiceOn()).toBe(false); expect(scanOn()).toBe(true);
-  process.env.AI_PROVIDER = ""; expect(scanOn()).toBe(false);
+  process.env.AI_PROVIDER = ""; expect(scanOn()).toBe(true); process.env.AI_VISION_MODEL = "off"; expect(scanOn()).toBe(false); delete process.env.AI_VISION_MODEL;
   delete process.env.AI_VOICE_MODEL; process.env.GROQ_API_KEY = "k"; expect(aiSetup()).toMatchObject({ local: false, voice: "whisper-large-v3", vision: "" });
   process.env.AI_PROVIDER = "off"; expect(voiceOn()).toBe(false);
 });
@@ -27,11 +27,12 @@ it("reads speech and words locally, without a daily limit", async () => {
   expect(seen[0].url).toBe("/v1/audio/transcriptions"); expect(seen[0].body).toContain('filename="voice.wav"'); expect(seen[0].body).not.toContain('name="prompt"');
   reply = '```json\n{"rupees":700,"category":"labour","siteId":null}\n```'; expect(await understand(d, a, "vela", [])).toMatchObject({ amount: 70000, category: "labour" });
 });
-it("turns a bill photo into a checked draft", async () => {
+it("can use another model for bill photos", async () => {
+  process.env.AI_VISION_MODEL = "gemma4:e2b";
   reply = '{"supplier":" Anbu  Paints ","invoice_number":118,"date":"2026-12-08","total":"₹31,750.50"}';
-  expect(await read()).toEqual({ party: "Anbu Paints", billNo: "118", date: "2026-12-08", amount: 3175050 });
+  expect(await read()).toEqual({ party: "Anbu Paints", billNo: "118", date: "2026-12-08", amount: 3175050, items: "" });
   expect(JSON.parse(seen[0].body).messages[1].content[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/);
-  reply = '{"supplier":"A","invoice_number":"null","date":"2027-01-01","total":"-5"}'; expect(await read()).toEqual({ party: "A", billNo: "", date: "", amount: null }); // future date and odd total are dropped
+  reply = '{"supplier":"A","invoice_number":"null","date":"2027-01-01","total":"-5"}'; expect(await read()).toEqual({ party: "A", billNo: "", date: "", amount: null, items: "" }); // future date and odd total are dropped
   reply = '{"supplier":null,"total":null}'; await expect(read()).rejects.toThrow(/Nothing could be read/);
   reply = "sorry"; await expect(read()).rejects.toThrow(/could not be read just now/);
   await expect(readBill(d, a, new Uint8Array([1, 2, 3]), "2026-12-10")).rejects.toThrow(/photo/);

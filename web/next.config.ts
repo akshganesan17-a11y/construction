@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
-  serverExternalPackages: ["web-push", "@electric-sql/pglite", "pg"],
+  serverExternalPackages: ["web-push", "@electric-sql/pglite", "pg", "onnxruntime-web", "jpeg-js"],
+  // The bill reader opens these files itself, so the build has to be told to bring them.
+  outputFileTracingIncludes: { "/bills": ["./ocr/*", "./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm}"] },
   turbopack: { root: import.meta.dirname },
   experimental: { serverActions: { bodySizeLimit: "5mb" } },
   async headers() {
