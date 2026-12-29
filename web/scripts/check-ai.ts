@@ -16,4 +16,4 @@ const t = Date.now(), r = await fetch(s.base + "/chat/completions", { method: "P
 if (!r.ok) { console.error(`It answered with an error (${r.status}): ${(await r.text()).slice(0, 300)}`); process.exit(1); }
 const said = (await r.json()).choices?.[0]?.message?.content ?? "";
 console.log(`Answer: ${said.trim()}  (${((Date.now() - t) / 1000).toFixed(1)}s, the first one is the slowest)`);
-console.log(`${/4200\b/.test(said) ? "Working." : "It answers, but got this wrong. A larger model may do better."}  Voice: ${s.voice || "off"}. Bill photos: ${s.vision || "off"}.`);
+console.log(`${/4200\b/.test(said) ? "Working." : "It answers, but got this wrong. A larger model may do better."}  Voice: ${s.voice || "off"}. Bill photos: ${s.vision || "read inside the app, no AI service needed"}.`);

@@ -3,6 +3,8 @@ import { office, UserError, type Actor } from "./service";
 import { parsePaise } from "./money";
 import { parseDate } from "./statement";
 import { COSTS } from "./categories";
+import { billFrom, type BillDraft } from "./billtext";
+import { readPhoto } from "./ocr";
 import { readEntry, type Draft } from "./entry";
 
 /**
@@ -13,10 +15,12 @@ export function aiSetup() {
   const e = process.env, kind = e.AI_PROVIDER?.trim().toLowerCase() || (e.GROQ_API_KEY ? "groq" : "off"), local = kind === "ollama", on = local || (kind === "groq" && !!e.GROQ_API_KEY);
   const model = (set: string | undefined, usual: string) => (!on || set === "off" ? "" : set || usual), one = "gemma4:e2b"; // reads text, pictures and speech
   return { local, base: e.AI_BASE_URL || (local ? (e.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/+$/, "") + "/v1" : "https://api.groq.com/openai/v1"),
-    text: model(e.AI_TEXT_MODEL, local ? one : "openai/gpt-oss-20b"), voice: model(e.AI_VOICE_MODEL, local ? one : "whisper-large-v3"), vision: model(e.AI_VISION_MODEL, local ? one : "") };
+    text: model(e.AI_TEXT_MODEL, local ? one : "openai/gpt-oss-20b"), voice: model(e.AI_VOICE_MODEL, local ? one : "whisper-large-v3"), vision: model(e.AI_VISION_MODEL, "") };
 }
+export type { BillDraft };
 export const voiceOn = () => !!aiSetup().voice;
-export const scanOn = () => !!aiSetup().vision;
+/** Bill photos are read inside the app, by the models in ocr/. No key, and nothing is sent out. AI_VISION_MODEL swaps in another reader; "off" hides it. */
+export const scanOn = () => process.env.AI_VISION_MODEL !== "off";
 const DAILY = 40;
 
 async function call(path: string, body: BodyInit, json: boolean) {
@@ -69,12 +73,18 @@ export async function understand(d: Db, a: Actor, text: string, sites: { id: num
   return draft;
 }
 
-export type BillDraft = { party: string; billNo: string; date: string; amount: number | null };
 /** Reads a supplier's bill from a photo. A draft only: the person checks it against the bill before saving. */
 export async function readBill(d: Db, a: Actor, photo: Uint8Array, today: string): Promise<BillDraft> {
   office(a);
   if (!scanOn()) throw new UserError("Bill reading is not switched on. Please type the details.");
   if (photo.length > 1_500_000 || photo[0] !== 0xff || photo[1] !== 0xd8) throw new UserError("That photo could not be read. Try another one.");
+  const recent = (x: string) => (x && x <= today && Date.parse(today) - Date.parse(x) < 730 * 864e5 ? x : ""), real = (x: number | null) => (x && x > 0 && x < 1e11 ? x : null);
+  const done = (out: BillDraft) => { if (!out.party && !out.amount) throw new UserError("Nothing could be read from that photo. Take it closer and in good light, or type the details."); return out; };
+  if (!aiSetup().vision) {
+    let b: BillDraft;
+    try { b = billFrom(await readPhoto(photo)); } catch (e) { console.error("Bill reading failed:", (e as Error).message); throw new UserError("The bill could not be read just now. Type the details, or try the photo again."); }
+    return done({ ...b, date: recent(b.date), amount: real(b.amount) });
+  }
   await count(d, a);
   let j: Record<string, unknown>;
   try {
@@ -88,7 +98,5 @@ Use "" for anything that is not on the bill or that you cannot read.`,
   } catch (e) { console.error("Bill reading failed:", (e as Error).message); throw new UserError("The bill could not be read just now. Type the details, or try the photo again."); }
   const str = (v: unknown, n: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim().slice(0, n) : "").replace(/^(null|none|n\/a|unknown)$/i, "");
   const amount = parsePaise(str(j.total, 30).replace(/^(rs\.?|inr|₹)\s*/i, "").replace(/\/-$/, "")), date = parseDate(str(j.date, 20));
-  const out = { party: str(j.supplier, 80), billNo: str(j.invoice_number, 40), date: date && date <= today && Date.parse(today) - Date.parse(date) < 730 * 864e5 ? date : "", amount: amount && amount > 0 && amount < 1e11 ? amount : null };
-  if (!out.party && !out.amount) throw new UserError("Nothing could be read from that photo. Take it closer and in good light, or type the details.");
-  return out;
+  return done({ party: str(j.supplier, 80), billNo: str(j.invoice_number, 40), date: recent(date ?? ""), amount: real(amount), items: "" });
 }

@@ -28,6 +28,8 @@ MAIL_CODE=the code from the app
 
 It looks at the last 7 days, then checks every 20 seconds. It opens the mailbox read-only, and passes on only emails from banks. An app password gives access to the whole mailbox, so delete it in your Google account when you finish testing.
 
+Bank SMS can come in too. See SMS.md.
+
 ## For the online app
 
 No password is needed. A script runs inside your own Gmail every 5 minutes.

@@ -4,7 +4,7 @@ Everything here runs on your own computer, with made-up data. Statements, voice 
 
 ## Set up once
 
-1. Install Node.js 22 and, for voice and bill photos, Ollama (ollama.com).
+1. Install Node.js 22 and, for voice, Ollama (ollama.com).
 2. In the `web` folder: `npm install`
 3. Copy `.env.example` to `.env.local` and set `AI_PROVIDER=ollama`
 4. `ollama pull gemma4:e2b` (a download of several GB)
