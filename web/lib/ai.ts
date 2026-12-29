@@ -23,10 +23,11 @@ export const voiceOn = () => !!aiSetup().voice;
 export const scanOn = () => process.env.AI_VISION_MODEL !== "off";
 const DAILY = 40;
 
+class Refused extends Error { constructor(readonly status: number) { super(`AI service ${status}`); } }
 async function call(path: string, body: BodyInit, json: boolean) {
   const { local, base } = aiSetup(); // a laptop is slower, most of all on the first request
   const r = await fetch(base + path, { method: "POST", body, signal: AbortSignal.timeout(local ? 180000 : 20000), headers: { Authorization: `Bearer ${local ? "ollama" : process.env.GROQ_API_KEY}`, ...(json ? { "Content-Type": "application/json" } : {}) } });
-  if (!r.ok) throw new Error(`AI service ${r.status}`);
+  if (!r.ok) throw new Refused(r.status);
   return r.json();
 }
 async function ask(model: string, system: string, user: unknown) {
@@ -52,24 +53,35 @@ export async function hear(d: Db, a: Actor, audio: File, sites: { id: number; na
   if (!aiSetup().local) f.set("prompt", `Construction site expense in Tamil, Hindi or English. Sites: ${sites.map((s) => s.name).join(", ")}`.slice(0, 600));
   if (!aiSetup().local) f.set("temperature", "0");
   if (/^[a-z]{2}$/.test(process.env.AI_VOICE_LANGUAGE ?? "")) f.set("language", process.env.AI_VOICE_LANGUAGE!);
+  const send = async () => String((await call("/audio/transcriptions", f, false)).text ?? "").trim().slice(0, 500);
+  let text = "";
   try {
-    const text = String((await call("/audio/transcriptions", f, false)).text ?? "").trim().slice(0, 500);
-    if (!text) throw new Error("empty");
-    return text;
-  } catch (e) { console.error("Voice failed:", (e as Error).message); throw new UserError("Voice is busy or did not catch that. Try again, or type it."); }
+    text = await send().catch((e) => {
+      // The usual model is gone or full: its faster version has its own limit.
+      if (aiSetup().local || process.env.AI_VOICE_MODEL || !(e instanceof Refused) || ![404, 429].includes(e.status)) throw e;
+      f.set("model", "whisper-large-v3-turbo"); return send();
+    });
+  } catch (e) {
+    console.error("Voice failed:", (e as Error).message);
+    const s = e instanceof Refused ? e.status : 0;
+    throw new UserError(s === 401 || s === 403 ? "The voice service refused the app's key. The owner needs to check it. You can type instead." : s === 429 ? "The voice service has reached its limit for now. Try again in a few minutes, or type it."
+      : `The voice service did not answer${s ? ` (code ${s})` : ""}. Try again, or type it.`);
+  }
+  if (!text) throw new UserError("No words were heard. Hold the phone closer and try again, or type it.");
+  return text;
 }
 
 /** Plain rules first; the model only fills what the rules could not find. Anything it returns is checked against real sites and categories. */
-export async function understand(d: Db, a: Actor, text: string, sites: { id: number; name: string }[]): Promise<Draft> {
+export async function understand(d: Db, a: Actor, text: string, sites: { id: number; name: string }[], counted = false): Promise<Draft> {
   const draft = readEntry(text.slice(0, 500), sites);
   if (!aiSetup().text || (draft.amount && draft.category && draft.siteId)) return draft;
   try {
-    await count(d, a);
+    if (!counted) await count(d, a);
     const j = await ask(aiSetup().text, `Extract one site expense from a contractor's words (Tamil, Hindi, English or mixed). Reply only with JSON: {"rupees": number|null, "category": ${COSTS.map((c) => `"${c.key}"`).join("|")}|null, "siteId": number|null}. rupees is the money paid, not a quantity. Use null when it is not stated. Sites: ${JSON.stringify(sites.map(({ id, name }) => ({ id, name })))}`, text.slice(0, 500));
     if (!draft.amount && typeof j.rupees === "number" && j.rupees > 0 && j.rupees < 1e8) draft.amount = Math.round(j.rupees * 100);
     if (!draft.category && COSTS.some((c) => c.key === j.category)) draft.category = j.category;
     if (!draft.siteId && sites.some((s) => s.id === j.siteId)) draft.siteId = j.siteId;
-  } catch { /* the person fills in the rest */ }
+  } catch (e) { console.error("Reading words failed:", (e as Error).message); /* the person fills in the rest */ }
   return draft;
 }
 
