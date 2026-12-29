@@ -107,7 +107,7 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
     const sites = (await svc.sites(d, u)).filter((s) => s.active), audio = f.get("audio");
     const said = audio instanceof File ? await hear(d, u, audio, sites) : text(f, "text").trim();
     if (!said) return { error: "Say or type what you spent." };
-    return { text: said, draft: await understand(d, u, said, sites) };
+    return { text: said, draft: await understand(d, u, said, sites, audio instanceof File) };
   } catch (e) { if (e instanceof svc.UserError) return { error: e.message }; throw e; }
 }
 
