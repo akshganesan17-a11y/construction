@@ -6,21 +6,26 @@ From their public site, guide, release notes and a walk through their demo on 30
 |---|---|---|
 | Attendance | People by type, half days, head masons, same as last time | Yes |
 | Attendance | Overtime by the hour | Yes |
-| Attendance | Overtime as a shift or a fixed amount, note of work done | Batch 2 |
+| Attendance | Overtime as a shift or a fixed amount, note of work done | Batch 3 |
 | Payout | Advances taken off, share on WhatsApp, slip for each worker | Yes |
-| Payout | One payday screen: week by day, mark paid, cash to withdraw and which notes, contractors and suppliers to pay too | Batch 2 |
-| Payout | Choose the payday, part of an advance to cut, print to sign, past weeks | Batch 2 |
-| Home | Cash in hand against everything owed, for all sites and each site | Batch 2 |
+| Payout | Pay everyone in one place, cash to bring and which notes, mark paid, part of an advance | Yes |
+| Payout | Contractors and suppliers on the same payday screen | Batch 3 |
+| Payout | Choose the payday, print to sign, past weeks | Yes |
+| Home | Money you have against everything owed | Yes |
+| Home | The same for each site | Batch 3 |
 | Client | Stages, extra work, reminders, still to collect | Yes |
-| Client | Extra work waiting for the client's yes, not counted until then | Batch 2 |
-| Client | Who to collect from now, across sites; client statement | Batch 2 |
+| Client | Extra work waiting for the client's yes, not counted until then | Yes |
+| Client | Who to collect from now, across sites; client statement | Batch 3 |
 | Contractors | What is owed, part payments, share the balance | Yes |
-| Contractors | Bill by rate and quantity, money held back until the end | Batch 2 |
+| Contractors | Money held back until the end | Yes |
+| Contractors | Bill by rate and quantity | Batch 3 |
 | GST | Purchases and sales by month and rate, GSTIN, HSN code, Excel | Yes |
-| GST | Totals by HSN code, CGST and SGST, credit from last month, month filed | Batch 2 |
+| GST | Purchase totals by HSN code | Yes |
+| GST | CGST and SGST apart, credit from last month, month filed | Batch 3 |
 | Supervisor | Own login, no profit or client money | Yes |
-| Supervisor | Only chosen sites, entries reviewed by the office, bills still missing a photo, statement | Batch 2 |
-| Accountant | Own login that can see and download only, ask about an entry | Batch 2 |
+| Supervisor | Only chosen sites, entries reviewed by the office, bills still missing a photo | Yes |
+| Supervisor | Statement to sign | Batch 3 |
+| Auditor | Own login that can see and download only, ask about a bill | Yes |
 | Bills | Several items with quantity and rate, loading and transport on top | Batch 3 |
 | Materials | Received, used, counted, moved to another site | Batch 3 |
 | Materials | Budget quantity and rate against bills, warning when over | Batch 3 |

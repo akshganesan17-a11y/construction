@@ -3,9 +3,9 @@ import { useRef, useState, useTransition } from "react";
 import { category } from "@/lib/categories";
 import type { Cash } from "@/lib/cash";
 import { inr } from "@/lib/money";
-import { cancelCashAction, decideCashAction } from "../actions";
+import { cancelCashAction, cashPhotoAction, decideCashAction } from "../actions";
 import { Button, Facts, Field, Notice, RowBody } from "../ui/basics";
-import { Form, safely } from "../ui/form";
+import { FileField, Form, safely } from "../ui/form";
 import { Sheet } from "../ui/sheet";
 import { join, shortDay } from "../ui/text";
 import { useToast } from "../ui/toast";
@@ -22,6 +22,7 @@ export function Entries({ list, decide, own }: { list: Cash[]; decide?: boolean;
     {c && <Sheet open={i >= 0} onClose={() => setAt(null)} step={c.id} kicker={join(name(c), decide && i >= 0 && `${i + 1} of ${list.length}`)} title={inr(c.amount)} sub={c.note}>
       {c.photoId && <a href={`/photo/${c.photoId}`} target="_blank" rel="noreferrer"><img className="photo" src={`/photo/${c.photoId}`} alt="Bill photo. Opens full size." /></a>}
       <Facts items={[!own && ["Supervisor", c.person], ["Date", shortDay(c.date)], c.payee && ["Paid to", c.payee], c.site && ["Site", c.site], !decide && c.status !== "ok" && ["Status", status(c)], c.reason && ["Reason", c.reason], c.kind === "spent" && !c.photoId && ["Bill photo", "None added"]]} />
+      {!decide && c.kind === "spent" && !c.photoId && ["ok", "pending"].includes(c.status) && <Form action={cashPhotoAction} button="Save photo"><input type="hidden" name="id" value={c.id} /><FileField label="Add bill photo" accept="image/*" camera name="photo" /></Form>}
       {decide ? <Decide c={c} next={!!next} onDone={() => setAt(next)} /> : (own ? c.status === "pending" : c.status === "ok" && c.kind !== "request") && <Remove c={c} />}</Sheet>}</>;
 }
 function Decide({ c, next, onDone }: { c: Cash; next: boolean; onDone: () => void }) {

@@ -23,6 +23,9 @@ Owner: `demo@example.com`. Supervisor: `9000000001`. Password for both: `demo-pa
 - **Say or type** an expense in English, Tamil, Hindi or a mix. It fills the form; nothing is saved until the person checks it.
 - **Local or online AI:** set `AI_PROVIDER` to `ollama` or `groq`. It fills forms from speech; it never reads statements or bank emails.
 - **Client stages and extra work:** split a contract, ask for each payment when the work is finished, remind on WhatsApp.
+- **Payday:** cash to bring and which notes, mark everyone paid, a sheet to print and sign.
+- **If you pay everyone today:** bank balance and supervisor cash, less everything owed.
+- **Auditor login:** sees and downloads the books, and changes nothing.
 - **GST:** purchases and sales by month and rate, for the auditor. Not a GST return.
 - **Bills:** a photo can fill in the shop, amount, bill number, date and items. Small models in `ocr/` read it inside the app, in English and Tamil, with no key and nothing sent out; fixed rules in `lib/billtext.ts` pick the details. The person checks before saving. Tried only with made-up bills so far. What you owe and what clients owe. Pick the bill when explaining its payment so it is not counted twice.
 - **Sites:** cost so far, budget used, and an estimated margin that appears only when the figures are complete.

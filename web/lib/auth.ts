@@ -42,7 +42,7 @@ export async function createFirm(d: Db, i: { firm: string; name: string; email: 
 }
 export async function addPerson(d: Db, a: Actor, role: string, name: string, login: string, password: string) {
   if (a.role !== "owner") throw new UserError("Only the owner can add people.");
-  if (role !== "accountant" && role !== "supervisor") throw new UserError("Choose supervisor or accountant.");
+  if (role !== "accountant" && role !== "supervisor" && role !== "auditor") throw new UserError("Choose what they may do.");
   if (!name.trim()) throw new UserError("Enter a name.");
   const r = await d.q("insert into app_user (firm_id, name, email, password_hash, role) values ($1,$2,$3,$4,$5) on conflict (email) do nothing returning id", [a.firmId, name.trim().slice(0, 80), mail(login), await hashPassword(password), role]);
   if (!r.length) throw new UserError("That email or mobile number is already in use.");

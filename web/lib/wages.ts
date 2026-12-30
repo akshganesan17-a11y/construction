@@ -2,7 +2,7 @@ import type { Db } from "./db";
 import { DETAILS } from "./categories";
 import { today } from "./cash";
 import { inr } from "./money";
-import { log, office, savePayee, UserError, type Actor } from "./service";
+import { log, MINE, office, savePayee, UserError, writer, type Actor } from "./service";
 
 export const daysAgo = (n: number) => new Date(Date.parse(today()) - n * 864e5).toISOString().slice(0, 10);
 /** How far back days can be marked. Supervisors only correct the last week, so paid weeks do not change quietly. */
@@ -24,18 +24,19 @@ export async function setOvertime(d: Db, a: Actor, times: number) {
 /** Supervisors never receive rates. */
 export async function work(d: Db, a: Actor, from = firstDay(a), to = today()): Promise<Work[]> {
   return (await d.q(`select w.id, w.payee_id, p.name, w.item, w.site_id, s.name as site, to_char(w.work_date,'YYYY-MM-DD') as date, w.count, w.rate, w.ot_hours, w.ot_times, u.name as by
-    from work_day w join payee p on p.id=w.payee_id join site s on s.id=w.site_id join app_user u on u.id=w.created_by where w.firm_id=$1 and w.work_date between $2 and $3 order by w.work_date desc, p.name, w.item`, [a.firmId, from, to]))
+    from work_day w join payee p on p.id=w.payee_id join site s on s.id=w.site_id join app_user u on u.id=w.created_by where w.firm_id=$1 and w.work_date between $2 and $3 and ${MINE("w.site_id", "$4", "$5")} order by w.work_date desc, p.name, w.item`, [a.firmId, from, to, a.role, a.id]))
     .map((r) => ({ id: Number(r.id), payeeId: Number(r.payee_id), name: r.name, item: r.item, siteId: Number(r.site_id), site: r.site, date: r.date, count: Number(r.count), rate: a.role === "supervisor" || r.rate === null ? null : Number(r.rate), by: r.by, ot: Number(r.ot_hours), otTimes: a.role === "supervisor" ? 1 : Number(r.ot_times) }));
 }
 const goodRate = (n: number) => { if (!Number.isSafeInteger(n) || n <= 0 || n > 1e8) throw new UserError("Check the daily rate."); return n; };
 export type Line = { name: string; item: string; count: number; rate?: number | null; /** Left out: overtime stays as it was. */ ot?: number | null };
 /** Marking the same day again corrects it, so nobody is counted twice. A count of 0 removes the day. */
 export async function markWork(d: Db, a: Actor, date: string, siteId: number, lines: Line[]) {
+  writer(a);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || date > today()) throw new UserError("Choose a day that is not in the future.");
   if (date < firstDay(a)) throw new UserError(a.role === "supervisor" ? "You can mark the last 7 days. Ask the owner to change older ones." : "Choose a day in the last 60 days.");
   if (!lines.length || lines.length > 100) throw new UserError("Mark at least one worker.");
   await d.tx(async (q) => {
-    const [site] = await q("select name from site where firm_id=$1 and id=$2 and active", [a.firmId, siteId]);
+    const [site] = await q(`select name from site where firm_id=$1 and id=$2 and active and ${MINE("site.id", "$3", "$4")}`, [a.firmId, siteId, a.role, a.id]);
     if (!site) throw new UserError("Choose a site.");
     for (const l of lines) {
       if (!Number.isFinite(l.count) || l.count < 0 || l.count > 200 || l.count * 2 % 1) throw new UserError(`Check the number for ${l.name}. Use full or half days, such as 1, 0.5 or 3.`);

@@ -14,9 +14,22 @@ export async function requireUser() {
   if (!u) redirect("/login");
   return u;
 }
-/** For every page a supervisor must not see. */
-export async function requireOffice() {
+const home = (role: string) => (role === "supervisor" ? "/my" : "/books");
+/** For actions that change something. */
+export async function requireWriter() {
+  const u = await requireUser();
+  if (u.role === "auditor") redirect("/books");
+  return u;
+}
+/** The few pages an auditor may open too. */
+export async function requireReader() {
   const u = await requireUser();
   if (u.role === "supervisor") redirect("/my");
+  return u;
+}
+/** For every page a supervisor or an auditor must not see. */
+export async function requireOffice() {
+  const u = await requireUser();
+  if (u.role === "supervisor" || u.role === "auditor") redirect(home(u.role));
   return u;
 }

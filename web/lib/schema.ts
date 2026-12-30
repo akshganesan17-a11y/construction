@@ -142,10 +142,21 @@ alter table bill add column gst_rate numeric(4,2) check (gst_rate between 0 and 
 alter table work_day add column ot_hours numeric(6,1) not null default 0 check (ot_hours >= 0), add column ot_times numeric(3,2) not null default 1 check (ot_times > 0);
 alter table firm add column ot_times numeric(3,2) not null default 1 check (ot_times > 0);
 `;
+const V11 = `
+alter table bank_account add column balance bigint, add column balance_at date;
+alter table stage add column agreed boolean not null default true;
+alter table agreement add column hold_pct int not null default 0 check (hold_pct between 0 and 20);
+alter table firm add column payday smallint not null default 6 check (payday between 0 and 6);
+alter table app_user drop constraint app_user_role_check;
+alter table app_user add constraint app_user_role_check check (role in ('owner','accountant','supervisor','auditor'));
+create table site_person (
+  firm_id bigint not null references firm, user_id bigint not null, site_id bigint not null, primary key (user_id, site_id),
+  foreign key (firm_id, user_id) references app_user (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id));
+`;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK, V11 + LOCK];
