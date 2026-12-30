@@ -1,8 +1,9 @@
 import { requireOffice } from "@/lib/session";
 import { db } from "@/lib/db";
 import { accounts, latestDate, openCount, report, sites } from "@/lib/service";
-import { balances, bills, cashEntries, positions, today } from "@/lib/cash";
+import { bills, cashEntries, positions, today } from "@/lib/cash";
 import { held } from "@/lib/mail";
+import { money } from "@/lib/payday";
 import { day } from "@/lib/output";
 import { inr } from "@/lib/money";
 import { Actions, ButtonLink, Empty, Facts, Hero, Meter, Notice, PageHead, Row, Rows, Section } from "../ui/basics";
@@ -12,7 +13,7 @@ import { Fresh } from "./fresh";
 const SHOW = 4;
 export default async function Home() {
   const u = await requireOffice(), d = await db();
-  const [o, bs, bl, ps, wait, last, ss, acc, texts] = await Promise.all([openCount(d, u), balances(d, u), bills(d, u), positions(d, u), cashEntries(d, u, { pending: true, limit: 200 }), latestDate(d, u), sites(d, u), accounts(d, u), held(d, u)]);
+  const [o, bl, ps, wait, last, ss, acc, texts, m] = await Promise.all([openCount(d, u), bills(d, u), positions(d, u), cashEntries(d, u, { pending: true, limit: 200 }), latestDate(d, u), sites(d, u), accounts(d, u), held(d, u), money(d, u)]);
   if (!last) {
     const steps = [{ href: "/setup", t: "Add your sites", s: "The jobs you are working on now", ok: ss.length > 0 }, { href: "/setup", t: "Add your bank account", s: "A name and the last 4 digits", ok: acc.length > 0 }, { href: "/upload", t: "Upload a bank statement", s: "Excel, CSV or PDF from your bank", ok: false }];
     const next = steps.find((s) => !s.ok)!;
@@ -28,6 +29,10 @@ export default async function Home() {
       : lead === "cash" ? <Hero label={`${count(checks.length, "cash expense")} to check`} value={checkSum} note="Bank payments are all explained."><Actions><ButtonLink variant="primary" href="/cash">Check expenses</ButtonLink><ButtonLink href="/upload" icon="upload">Upload statement</ButtonLink></Actions></Hero>
       : <Hero label={`Records up to ${day(last)}`} value="All caught up" note="Every payment is explained and checked."><Actions><ButtonLink variant="primary" href="/upload" icon="upload">Upload newer statement</ButtonLink></Actions></Hero>}
     {o.flagged > 0 && <div className="actions"><Notice tone="error">{count(o.flagged, "payment")} marked as not yours. Check with your bank.</Notice></div>}
+    <Section title="If you pay everyone today" more={<ButtonLink variant="text" href="/owed">Who you pay</ButtonLink>}>
+      <Facts items={[...m.banks.filter((b) => b.balance !== null).map((b) => [b.name, inr(b.balance!)] as [string, string]), m.cash !== 0 && ["Cash with supervisors", inr(m.cash)], ["You owe", `−${inr(m.owe)}`], m.after !== null && [m.after < 0 ? "You are short by" : "Left after paying", inr(Math.abs(m.after)), "total"]]} />
+      {m.after === null && <Actions><ButtonLink href="/setup">Add your bank balance</ButtonLink></Actions>}
+      {m.owe > 0 && <p className="quiet">{["“You owe” counts agreed prices in full, even if the work is not finished.", m.held > 0 && `${inr(m.held)} more is held back until work is finished.`, o.count > 0 && "Explain your payments first, so what you owe is right."].filter(Boolean).join(" ")}</p>}</Section>
     <Section title="Waiting for you">{texts.length || asks.length || late.length || (checks.length && lead !== "cash") ? <Rows>
       {texts.map((x) => <Row key={`t${x.id}`} href="/emails" title={`Check ${inr(x.amount)} received`} meta={x.party !== "Unknown" ? `From ${nice(x.party)}, by text message` : "By text message"} pill="SMS" tone="warning" />)}
       {asks.map((c) => <Row key={c.id} href="/cash" title={`${c.person} asked for ${inr(c.amount)}`} meta={c.note || "Site cash"} pill="Cash" />)}
@@ -36,6 +41,6 @@ export default async function Home() {
       {late.length > SHOW && <Row href="/bills" title={`${late.length - SHOW} more late bills`} />}</Rows> : <p className="quiet">Nothing else is waiting.</p>}</Section>
   </div><div>
     <Section title="Sites" more={live.length > 0 && <ButtonLink variant="text" href="/sites">See all</ButtonLink>}>{live.length ? <Rows>{live.slice(0, SHOW).map((p) => <Row key={p.id} href="/sites" title={p.name} end={inr(p.cost)}>{p.budgetPct !== null ? <><Meter pct={p.budgetPct} label={`${p.budgetPct}% of budget used`} /><small>{p.budgetPct}% of {inr(p.budget!)} budget</small></> : <small>Spent so far. No budget set.</small>}</Row>)}</Rows> : <Empty icon="sites" title="No sites yet" action={<ButtonLink href="/setup">Add a site</ButtonLink>} />}</Section>
-    <Section title="Right now" more={<ButtonLink variant="text" href="/report">Open report</ButtonLink>}><Facts items={[["Clients owe you", inr(sum("receivable"))], ["You owe", inr(sum("payable"))], ["Cash with supervisors", inr(bs.reduce((t, b) => t + Math.max(0, b.inHand), 0))], ["Bank in, last 7 days", inr(r.moneyIn)], ["Bank out, last 7 days", inr(r.moneyOut)]]} /></Section>
+    <Section title="Right now" more={<ButtonLink variant="text" href="/report">Open report</ButtonLink>}><Facts items={[["Clients owe you", inr(sum("receivable"))], ["Bills to pay", inr(sum("payable"))], ["Bank in, last 7 days", inr(r.moneyIn)], ["Bank out, last 7 days", inr(r.moneyOut)]]} /></Section>
   </div></div>;
 }

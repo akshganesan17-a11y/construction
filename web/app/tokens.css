@@ -17,7 +17,7 @@
   --fast:150ms; --normal:200ms; --slow:300ms; --ease:cubic-bezier(.2,.8,.2,1);
 
   --tap:44px; --tap-big:52px; --icon:24px; --icon-small:20px; --photo:320px; --bar:8px;
-  --w-side:240px; --w-form:440px; --w-sheet:480px; --w-page:1040px; --w-read:640px;
+  --w-side:240px; --w-form:440px; --w-sheet:480px; --w-page:1040px; --w-read:640px; --w-sign:120px;
 }
 @media (prefers-color-scheme:dark) {
   :root {

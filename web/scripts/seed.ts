@@ -40,6 +40,7 @@ await c.addCash(d, a, { kind: "spent", date: daysAgo(2), amount: 100000, categor
 await c.setSiteMoney(d, a, site["Velachery villa"], { contract: 120000000, budget: 95000000, toFinish: 78000000 });
 await c.setSiteMoney(d, a, site["Tambaram flats"], { contract: null, budget: 3000000, toFinish: null });
 await usualStages(d, a, site["Velachery villa"]); await addStage(d, a, site["Velachery villa"], "extra", "One more bathroom", 6500000);
+await addPerson(d, a, "auditor", "Meena", "9000000002", password);
 mkdirSync(".data", { recursive: true });
 writeFileSync(".data/demo-mail-code", await newMailCode(d, a), { mode: 0o600 }); // used by `npm run demo-mail`
 console.log(`Ready. Owner: ${email} / ${password}   Supervisor: 9000000001 / ${password}`);

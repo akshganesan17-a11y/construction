@@ -5,12 +5,32 @@ import type { Parsed } from "./statement";
 import { KNOWN, known as asKnown, pair } from "./mail";
 
 /** Every function takes the signed-in user and only ever touches that user's firm. */
-export type Actor = { id: number; firmId: number; role: "owner" | "accountant" | "supervisor" };
+export type Actor = { id: number; firmId: number; role: "owner" | "accountant" | "supervisor" | "auditor" };
 export class UserError extends Error {}
 export type Split = { category: string; siteId: number | null; amount: number; personId?: number | null; billId?: number | null; /** Names, not numbers: a new one is saved with the payment. */ payee?: string; item?: string; qty?: number | null; unit?: string };
 
 /** Supervisors may only use the functions in cash.ts that are written for them. */
 export function office(a: Actor) { if (a.role !== "owner" && a.role !== "accountant") throw new UserError("Only the owner or accountant can do this."); }
+
+/** An auditor may look at the books and change nothing. Everything that only reads the books uses this. */
+export function reader(a: Actor) { if (a.role !== "auditor") office(a); }
+/** For what supervisors may write too. */
+export function writer(a: Actor) { if (a.role === "auditor") throw new UserError("You can look at the books, but not change them."); }
+/** Supervisors work at the sites chosen for them, or at all sites when none are chosen. `s` is the site, `u` and `r` the numbers of the user and role. */
+export const MINE = (s: string, r: string, u: string) => `(${r}::text <> 'supervisor' or not exists (select 1 from site_person sp where sp.user_id=${u}) or exists (select 1 from site_person sp where sp.user_id=${u} and sp.site_id=${s}))`;
+/** No sites means all of them. */
+export async function setPersonSites(d: Db, a: Actor, personId: number, ids: number[]) {
+  office(a);
+  await d.tx(async (q) => {
+    await checkSupervisor(q, a, personId);
+    const good = await q("select id, name from site where firm_id=$1 and id = any($2::bigint[]) order by name", [a.firmId, ids]);
+    if (good.length !== new Set(ids).size) throw new UserError("Choose sites from the list.");
+    await q("delete from site_person where user_id=$1", [personId]);
+    if (good.length) await q("insert into site_person (firm_id, user_id, site_id) select $1, $2, unnest($3::bigint[])", [a.firmId, personId, good.map((g) => g.id)]);
+    const [p] = await q("select name from app_user where id=$1", [personId]);
+    await log(q, a, "Chose sites for", `${p.name}: ${good.length ? good.map((g) => g.name).join(", ") : "all sites"}`);
+  });
+}
 
 export const log = (q: Sql, a: Actor, action: string, detail = "", txnId: number | null = null) =>
   q("insert into audit_log (firm_id, user_id, action, txn_id, detail) values ($1,$2,$3,$4,$5)", [a.firmId, a.id, action, txnId, detail]);
@@ -59,7 +79,7 @@ export async function renameAccount(d: Db, a: Actor, id: number, name: string) {
   });
 }
 export const sites = async (d: Db, a: Actor) =>
-  (await d.q("select id, name, active from site where firm_id=$1 order by active desc, name", [a.firmId]))
+  (await d.q(`select id, name, active from site where firm_id=$1 and ${MINE("site.id", "$2", "$3")} order by active desc, name`, [a.firmId, a.role, a.id]))
     .map((s) => ({ id: Number(s.id), name: s.name as string, active: s.active as boolean }));
 export const accounts = async (d: Db, a: Actor) =>
   (office(a), await d.q("select id, name from bank_account where firm_id=$1 order by name", [a.firmId])).map((s) => ({ id: Number(s.id), name: s.name as string }));
@@ -130,7 +150,7 @@ function guard(t: Txn, a: Actor): Txn {
 }
 
 export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn[]> {
-  office(a);
+  reader(a);
   const rows = await d.q(
     `select t.id, to_char(t.txn_date,'YYYY-MM-DD') as date, t.amount, t.description, t.ref, t.party, b.name as account, t.status, t.flagged, t.note,
        coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id, 'payee', pe.name, 'item', l.item, 'qty', l.qty, 'unit', l.unit) order by l.id)
@@ -283,7 +303,7 @@ export type Report = {
 
 /** Money in and out always equals the bank. Unexplained money is shown apart and never counted against a site. */
 export async function report(d: Db, a: Actor, from: string, to: string): Promise<Report> {
-  office(a);
+  reader(a);
   const [t] = await d.q(
     `select coalesce(sum(amount) filter (where amount>0),0) as i, coalesce(-sum(amount) filter (where amount<0),0) as o,
        count(*) filter (where status='open')::int as n, coalesce(sum(abs(amount)) filter (where status='open'),0) as v
@@ -318,7 +338,7 @@ export async function report(d: Db, a: Actor, from: string, to: string): Promise
 }
 
 export async function latestDate(d: Db, a: Actor): Promise<string | null> {
-  office(a);
+  reader(a);
   return (await d.q("select to_char(greatest((select max(txn_date) from bank_txn where firm_id=$1), (select max(entry_date) from cash_entry where firm_id=$1 and kind='spent' and status in ('ok','pending'))),'YYYY-MM-DD') as x", [a.firmId]))[0].x;
 }
 export const history = (d: Db, a: Actor) => (office(a), d.q(

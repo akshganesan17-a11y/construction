@@ -1,7 +1,7 @@
 import type { Db } from "./db";
 import { CASH_CATEGORIES, COSTS, DETAILS } from "./categories";
 import { inr } from "./money";
-import { billPayee, checkBill, checkSupervisor, log, office, savePayee, SETTLED, UserError, type Actor } from "./service";
+import { billPayee, checkBill, checkSupervisor, log, MINE, office, reader, savePayee, SETTLED, UserError, writer, type Actor } from "./service";
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 export const today = () => new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); // India
@@ -16,10 +16,11 @@ function goodAmount(n: number) {
   return n;
 }
 const siteOk = async (q: Db["q"], a: Actor, id: number | null) => {
-  if (!id || !(await q("select 1 from site where firm_id=$1 and id=$2 and active", [a.firmId, id])).length) throw new UserError("Choose a site.");
+  if (!id || !(await q(`select 1 from site where firm_id=$1 and id=$2 and active and ${MINE("site.id", "$3", "$4")}`, [a.firmId, id, a.role, a.id])).length) throw new UserError("Choose a site.");
 };
 
 export async function addPhoto(d: Db, a: Actor, data: Uint8Array): Promise<number> {
+  writer(a);
   if (data.length > 1_500_000) throw new UserError("That photo is too large.");
   if (data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new UserError("That photo could not be read. Try another one.");
   const [{ n }] = await d.q("select count(*)::int as n from photo where user_id=$1 and created_at > now() - interval '1 day'", [a.id]);
@@ -31,12 +32,21 @@ export async function photo(d: Db, a: Actor, id: number): Promise<Uint8Array | n
   return p ? p.data : null;
 }
 
+/** A photo that was forgotten. One that is there stays, because the entry may have been checked against it. */
+export async function attachPhoto(d: Db, a: Actor, id: number, photoId: number) {
+  writer(a);
+  const r = await d.q("update cash_entry c set photo_id=p.id from photo p where p.firm_id=$1 and p.id=$3 and p.user_id=$4 and c.firm_id=$1 and c.id=$2 and c.photo_id is null and c.kind='spent' and c.status in ('ok','pending') and ($5::text<>'supervisor' or c.person_id=$4) returning c.amount", [a.firmId, id, photoId, a.id, a.role]);
+  if (!r.length) throw new UserError("This entry already has a photo, or it was removed.");
+  await log(d.q, a, "Added bill photo", inr(Number(r[0].amount)));
+}
+
 export type CashInput = {
   kind: "given" | "spent" | "returned" | "request"; personId?: number; date: string; amount: number;
   category?: string | null; siteId?: number | null; note?: string; photoId?: number | null; billId?: number | null; /** Who was paid: a saved name, or a new one. */ payee?: string; key: string;
 };
 /** `key` is made once per form, so a retry on a weak signal cannot save the same expense twice. */
 export async function addCash(d: Db, a: Actor, i: CashInput) {
+  writer(a);
   const own = a.role === "supervisor", person = own ? a.id : i.personId ?? a.id;
   if (own ? !["spent", "request"].includes(i.kind) : !["given", "returned", "spent"].includes(i.kind)) throw new UserError("You cannot record this.");
   goodAmount(i.amount); goodDate(i.date);
@@ -94,6 +104,7 @@ export async function acceptAll(d: Db, a: Actor, personId: number, ids: number[]
 }
 /** Supervisors can take back an entry until the office accepts it. The office can undo its own. */
 export async function cancelCash(d: Db, a: Actor, id: number) {
+  writer(a);
   const [c] = await d.q(
     `update cash_entry set status='cancelled' where firm_id=$1 and id=$2 and (($3='supervisor' and person_id=$4 and status='pending') or ($3<>'supervisor' and status='ok')) returning amount`,
     [a.firmId, id, a.role, a.id]);
@@ -124,7 +135,7 @@ export type Bill = {
   gstRate: number | null; gst: number; gstin: string; hsn: string; /** Kept only for its GST. Never counts as money due. */ paidAlready: boolean;
 };
 export async function bills(d: Db, a: Actor, openOnly = true): Promise<Bill[]> {
-  office(a);
+  reader(a);
   const rows = await d.q(
     `select b.id, b.kind, b.party, b.site_id, s.name as site, b.category, b.bill_no as "billNo", to_char(b.bill_date,'YYYY-MM-DD') as date, to_char(b.due_date,'YYYY-MM-DD') as due,
        b.amount, b.note, b.closed, b.gst_rate, b.gst, b.gstin, b.hsn, b.paid_already, b.photo_id, b.payee_id, ${SETTLED} as settled
@@ -199,7 +210,7 @@ export async function positions(d: Db, a: Actor): Promise<Position[]> {
   office(a);
   const outs = COSTS.map((c) => c.key);
   const rows = await d.q(
-    `select s.id, s.name, s.active, s.client, s.contract_value, coalesce((select sum(amount) from stage x where x.site_id=s.id and x.kind='extra'),0) as extra, s.budget, s.cost_to_finish, to_char(s.estimate_at,'YYYY-MM-DD') as at,
+    `select s.id, s.name, s.active, s.client, s.contract_value, coalesce((select sum(amount) from stage x where x.site_id=s.id and x.kind='extra' and x.agreed),0) as extra, s.budget, s.cost_to_finish, to_char(s.estimate_at,'YYYY-MM-DD') as at,
        coalesce((select sum(case when l.category='client' then l.amount else -l.amount end) from allocation l where l.site_id=s.id and l.category in ('client','client_refund')),0) as received,
        coalesce((select sum(case when l.category='supplier_refund' then -l.amount else l.amount end) from allocation l where l.site_id=s.id and (l.category = any($2) or l.category='supplier_refund')),0) as bank,
        coalesce((select sum(c.amount) from cash_entry c where c.site_id=s.id and c.kind='spent' and c.status='ok'),0) as cash,

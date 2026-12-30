@@ -82,3 +82,7 @@ One question the person can answer now, with the amount and name first: "₹18,0
 
 ## Adding to this file
 Get approval before adding a new pattern, component or token. Then record it here in the same change.
+
+## Printed sheets and tick lists
+- **Table:** only for a sheet people print and sign, such as the wage sheet. Use `.scroll.sheet-table`, so a phone scrolls it sideways. Printing hides the menus and anything in `.screen-only`, and prints on landscape paper. Everywhere else, use rows.
+- **Tick list:** `label.tick` with a checkbox, only where several can be chosen at once. For one choice, use a select or chips.

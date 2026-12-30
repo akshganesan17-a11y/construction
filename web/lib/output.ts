@@ -34,9 +34,10 @@ export function slipText(firm: string, name: string, w: Wage, days: Work[]) {
 }
 export function owedText(firm: string, p: Owed) {
   return [`*${firm}*`, `Account of ${p.name}`, ...p.sites.filter((s) => s.agreed !== null || s.bills > 0 || s.bank + s.cash > 0).flatMap((s) => ["", `*${s.site}*`, ...(s.agreed !== null ? [`Agreed: ${inr(s.agreed)}`] : []), ...(s.agreed !== null && s.earned ? [`Extra daily work: ${inr(s.earned)}`] : []),
-    `Paid: ${inr(s.before + s.bank + s.cash)}`, ...(s.agreed !== null || s.bills > 0 ? [`${s.left < 0 ? "Paid over" : "Left to pay"}: ${inr(Math.abs(s.left))}`] : [])]), ...(p.wage ? ["", `Daily wages: ${p.wage.left < 0 ? `${inr(-p.wage.left)} advance` : `${inr(p.wage.left)} left to pay`}`] : []), "", `*Total left to pay: ${inr(p.left)}*`].join("\n");
+    `Paid: ${inr(s.before + s.bank + s.cash)}`, ...(s.held ? [`Held until the work is finished: ${inr(s.held)}`] : []), ...(s.agreed !== null || s.bills > 0 ? [`${s.left < 0 ? "Paid over" : "Left to pay"}: ${inr(Math.abs(s.left))}`] : [])]), ...(p.wage ? ["", `Daily wages: ${p.wage.left < 0 ? `${inr(-p.wage.left)} advance` : `${inr(p.wage.left)} left to pay`}`] : []), "", `*Total left to pay: ${inr(p.left)}*`].join("\n");
 }
 export const askText = (firm: string, client: string, site: string, what: string, left: number, due: string | null) => [`Dear ${client},`, "", `For ${site}, this payment is due: ${what}.`, `*Amount: ${inr(left)}*`, ...(due ? [`Please pay by ${day(due)}.`] : []), "", "Thank you,", firm].join("\n");
+export const extraText = (firm: string, client: string, site: string, what: string, amount: number) => [`Dear ${client || "Sir/Madam"},`, "", `Extra work at ${site}, not part of the contract: ${what}.`, `*Amount: ${inr(amount)}*`, "", "Please reply YES if we can go ahead.", "", firm].join("\n");
 export const monthName = (m: string) => new Date(m + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 export function gstText(firm: string, g: Gst) {
   const side = (title: string, l: Gst["inRates"]) => (l.length ? ["", `*${title}*`, ...l.map((x) => `${x.rate === null ? "Mixed rates" : `${x.rate}%`}: value ${inr(x.value)}, GST ${inr(x.gst)}`)] : []);
