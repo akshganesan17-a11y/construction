@@ -3,6 +3,7 @@ import { useRef, useState, useTransition } from "react";
 import { COSTS } from "@/lib/categories";
 import { billAction, scanAction } from "../../actions";
 import { shrink } from "../../client";
+import { GstFields } from "../gst/fields";
 import { Field, Notice } from "../../ui/basics";
 import { FileField, Form, safely } from "../../ui/form";
 export function AddBill({ sites, today, scan }: { sites: { id: number; name: string }[]; today: string; scan: boolean }) {
@@ -28,5 +29,5 @@ export function AddBill({ sites, today, scan }: { sites: { id: number; name: str
       <div role="status">{reading ? <Notice tone="info">Reading the bill… You can keep typing.</Notice> : said && <Notice tone={said.tone}>{said.text}</Notice>}</div>
       <Field label={pay ? "Who do you owe?" : "Client"}><input name="party" maxLength={80} required /></Field><Field label="Amount ₹, including GST"><input name="amount" inputMode="decimal" required /></Field>
       <Field label="Site"><select name="site" required>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>{pay && <Field label="For"><select name="category" defaultValue="material">{COSTS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>}
-      <div className="grid"><Field label="Bill date"><input type="date" name="date" defaultValue={today} max={today} required /></Field><Field label="Due date"><input type="date" name="due" /></Field></div><Field label="Bill number (optional)"><input name="billNo" maxLength={40} /></Field><Field label={pay ? "What was bought (optional)" : "Note (optional)"}><input name="note" maxLength={300} placeholder={pay ? "Cement 50 bags" : undefined} /></Field>{!scan && photo}</Form></>;
+      <div className="grid"><Field label="Bill date"><input type="date" name="date" defaultValue={today} max={today} required /></Field><Field label="Due date"><input type="date" name="due" /></Field></div><Field label="Bill number (optional)"><input name="billNo" maxLength={40} /></Field><Field label={pay ? "What was bought (optional)" : "Note (optional)"}><input name="note" maxLength={300} placeholder={pay ? "Cement 50 bags" : undefined} /></Field><GstFields paid={pay} />{!scan && photo}</Form></>;
 }

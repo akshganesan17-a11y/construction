@@ -120,43 +120,63 @@ export async function balances(d: Db, a: Actor): Promise<Balance[]> {
 
 export type Bill = {
   id: number; kind: "payable" | "receivable"; party: string; siteId: number; site: string; category: string; billNo: string; date: string; due: string | null;
-  amount: number; left: number; note: string; closed: boolean; photoId: number | null; overdue: boolean; payeeId: number | null;
+  amount: number; left: number; note: string; closed: boolean; photoId: number | null; overdue: boolean; payeeId: number | null; paid: number;
+  gstRate: number | null; gst: number; gstin: string; hsn: string; /** Kept only for its GST. Never counts as money due. */ paidAlready: boolean;
 };
 export async function bills(d: Db, a: Actor, openOnly = true): Promise<Bill[]> {
   office(a);
   const rows = await d.q(
     `select b.id, b.kind, b.party, b.site_id, s.name as site, b.category, b.bill_no as "billNo", to_char(b.bill_date,'YYYY-MM-DD') as date, to_char(b.due_date,'YYYY-MM-DD') as due,
-       b.amount, b.note, b.closed, b.photo_id, b.payee_id, ${SETTLED} as settled
+       b.amount, b.note, b.closed, b.gst_rate, b.gst, b.gstin, b.hsn, b.paid_already, b.photo_id, b.payee_id, ${SETTLED} as settled
      from bill b join site s on s.id=b.site_id where b.firm_id=$1 order by coalesce(b.due_date, b.bill_date), b.id`, [a.firmId]);
   return rows.map((r) => {
     const amount = Number(r.amount), left = r.closed ? 0 : amount - Number(r.settled);
     return { id: Number(r.id), kind: r.kind, party: r.party, siteId: Number(r.site_id), site: r.site, category: r.category, billNo: r.billNo, date: r.date, due: r.due,
-      amount, left, note: r.note, closed: r.closed, photoId: r.photo_id && Number(r.photo_id), overdue: left > 0 && !!r.due && r.due < today(), payeeId: r.payee_id && Number(r.payee_id) };
+      amount, left, note: r.note, closed: r.closed, photoId: r.photo_id && Number(r.photo_id), overdue: left > 0 && !!r.due && r.due < today(), payeeId: r.payee_id && Number(r.payee_id), paid: Number(r.settled),
+      gstRate: r.gst_rate === null ? null : Number(r.gst_rate), gst: Number(r.gst), gstin: r.gstin, hsn: r.hsn, paidAlready: r.paid_already };
   }).filter((b) => !openOnly || b.left > 0);
 }
-export async function addBill(d: Db, a: Actor, i: { kind: string; party: string; siteId: number; category: string; billNo: string; date: string; due: string; amount: number; note: string; photoId?: number | null }) {
+export type GstInput = { /** A rate such as "18", "mixed" when `gst` is typed from the bill, or nothing. */ gstRate?: string; gst?: number | null; gstin?: string; hsn?: string };
+export const GST_RATES = [5, 18, 40, 12, 28];
+/** The amount always includes GST, as printed at the bottom of a bill. */
+export function goodGst(amount: number, i: GstInput) {
+  const gstin = (i.gstin ?? "").replace(/\s/g, "").toUpperCase(), hsn = (i.hsn ?? "").replace(/\s/g, "");
+  if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(gstin)) throw new UserError("Check the GSTIN. It has 15 letters and numbers, such as 33ABCDE1234F1Z5.");
+  if (hsn && !/^\d{4,8}$/.test(hsn)) throw new UserError("Check the HSN or SAC code. It has 4 to 8 digits.");
+  if (!i.gstRate) return { rate: null, gst: 0, gstin, hsn };
+  if (i.gstRate === "mixed") {
+    if (!Number.isSafeInteger(i.gst) || i.gst! <= 0 || i.gst! >= amount) throw new UserError("Enter the GST printed on the bill. It must be less than the bill amount.");
+    return { rate: null, gst: i.gst!, gstin, hsn };
+  }
+  const rate = Number(i.gstRate);
+  if (!GST_RATES.includes(rate)) throw new UserError("Choose a GST rate.");
+  return { rate, gst: Math.round((amount * rate) / (100 + rate)), gstin, hsn };
+}
+export async function addBill(d: Db, a: Actor, i: { kind: string; party: string; siteId: number; category: string; billNo: string; date: string; due: string; amount: number; note: string; photoId?: number | null; paidAlready?: boolean } & GstInput) {
   office(a);
   const party = i.party.trim().replace(/\s+/g, " ").slice(0, 80);
   if (!party) throw new UserError("Enter a name.");
   if (i.kind !== "payable" && i.kind !== "receivable") throw new UserError("Choose the kind of bill.");
   if (i.kind === "payable" && !COSTS.some((c) => c.key === i.category)) throw new UserError("Choose what the bill is for.");
   goodAmount(i.amount); goodDate(i.date);
+  const g = goodGst(i.amount, i);
+  if (i.paidAlready && !g.gst) throw new UserError("A bill that is already paid is only needed here for its GST. Choose the GST rate.");
   if (i.due && (!isDate(i.due) || i.due < i.date)) throw new UserError("The due date cannot be before the bill date.");
   await siteOk(d.q, a, i.siteId);
   const no = i.billNo.trim().slice(0, 40);
-  if (no && (await d.q("select 1 from bill where firm_id=$1 and kind=$2 and lower(party)=lower($3) and lower(bill_no)=lower($4) and not closed", [a.firmId, i.kind, party, no])).length)
+  if (no && (await d.q("select 1 from bill where firm_id=$1 and kind=$2 and lower(party)=lower($3) and lower(bill_no)=lower($4) and (not closed or paid_already)", [a.firmId, i.kind, party, no])).length)
     throw new UserError("You already entered this bill number for this party.");
   await d.tx(async (q) => {
     const payeeId = i.kind === "payable" && DETAILS[i.category]?.payee ? (await savePayee(q, a, i.category, party)).id : null;
-    await q("insert into bill (firm_id, kind, party, site_id, category, bill_no, bill_date, due_date, amount, note, photo_id, created_by, payee_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-      [a.firmId, i.kind, party, i.siteId, i.kind === "payable" ? i.category : "client", no, i.date, i.due || null, i.amount, i.note.trim().slice(0, 300), i.photoId ?? null, a.id, payeeId]);
+    await q("insert into bill (firm_id, kind, party, site_id, category, bill_no, bill_date, due_date, amount, note, photo_id, created_by, payee_id, gst_rate, gst, gstin, hsn, paid_already, closed) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18)",
+      [a.firmId, i.kind, party, i.siteId, i.kind === "payable" ? i.category : "client", no, i.date, i.due || null, i.amount, i.note.trim().slice(0, 300), i.photoId ?? null, a.id, payeeId, g.rate, g.gst, g.gstin, g.hsn, !!i.paidAlready]);
   });
   await log(d.q, a, i.kind === "payable" ? "Added bill to pay" : "Added client bill", `${party} ${inr(i.amount)}`);
 }
 /** For a bill entered by mistake, or a balance nobody will pay. */
 export async function closeBill(d: Db, a: Actor, id: number) {
   office(a);
-  const [b] = await d.q("update bill set closed=true where firm_id=$1 and id=$2 and not closed returning party, amount", [a.firmId, id]);
+  const [b] = await d.q("update bill set closed=true, paid_already=false where firm_id=$1 and id=$2 and (not closed or paid_already) returning party, amount", [a.firmId, id]);
   if (b) await log(d.q, a, "Closed bill", `${b.party} ${inr(Number(b.amount))}`);
 }
 
@@ -169,7 +189,7 @@ export async function setSiteMoney(d: Db, a: Actor, id: number, v: { contract: n
 }
 
 export type Position = {
-  id: number; name: string; active: boolean; contract: number | null; budget: number | null; toFinish: number | null;
+  id: number; name: string; active: boolean; client: string; contract: number | null; /** Extra work the client agreed to pay for. */ extra: number; budget: number | null; toFinish: number | null;
   received: number; paidBank: number; paidCash: number; unpaid: number; clientDue: number; cost: number; budgetPct: number | null;
   /** Shown only when nothing in `missing`. */
   margin: number | null; missing: string[];
@@ -179,7 +199,7 @@ export async function positions(d: Db, a: Actor): Promise<Position[]> {
   office(a);
   const outs = COSTS.map((c) => c.key);
   const rows = await d.q(
-    `select s.id, s.name, s.active, s.contract_value, s.budget, s.cost_to_finish, to_char(s.estimate_at,'YYYY-MM-DD') as at,
+    `select s.id, s.name, s.active, s.client, s.contract_value, coalesce((select sum(amount) from stage x where x.site_id=s.id and x.kind='extra'),0) as extra, s.budget, s.cost_to_finish, to_char(s.estimate_at,'YYYY-MM-DD') as at,
        coalesce((select sum(case when l.category='client' then l.amount else -l.amount end) from allocation l where l.site_id=s.id and l.category in ('client','client_refund')),0) as received,
        coalesce((select sum(case when l.category='supplier_refund' then -l.amount else l.amount end) from allocation l where l.site_id=s.id and (l.category = any($2) or l.category='supplier_refund')),0) as bank,
        coalesce((select sum(c.amount) from cash_entry c where c.site_id=s.id and c.kind='spent' and c.status='ok'),0) as cash,
@@ -190,14 +210,14 @@ export async function positions(d: Db, a: Actor): Promise<Position[]> {
   return rows.map((r) => {
     const id = Number(r.id), sum = (k: string) => open.filter((b) => b.siteId === id && b.kind === k).reduce((x, b) => x + b.left, 0);
     const contract = num(r.contract_value), budget = num(r.budget), toFinish = num(r.cost_to_finish);
-    const paidBank = Number(r.bank), paidCash = Number(r.cash), unpaid = sum("payable"), cost = paidBank + paidCash + unpaid;
+    const extra = Number(r.extra), paidBank = Number(r.bank), paidCash = Number(r.cash), unpaid = sum("payable"), cost = paidBank + paidCash + unpaid;
     const missing = [
       ...(contract === null ? ["contract value"] : []),
       ...(toFinish === null ? ["cost left to finish"] : r.at < fresh ? ["a newer figure for cost left to finish"] : []),
       ...(n ? [`${n} unexplained bank payment${n === 1 ? "" : "s"}`] : []),
       ...(r.waiting ? [`${r.waiting} cash expense${r.waiting === 1 ? "" : "s"} to check`] : []),
     ];
-    return { id, name: r.name, active: r.active, contract, budget, toFinish, received: Number(r.received), paidBank, paidCash, unpaid, clientDue: sum("receivable"), cost,
-      budgetPct: budget ? Math.round((cost / budget) * 100) : null, margin: missing.length ? null : contract! - cost - toFinish!, missing };
+    return { id, name: r.name, active: r.active, client: r.client, contract, extra, budget, toFinish, received: Number(r.received), paidBank, paidCash, unpaid, clientDue: sum("receivable"), cost,
+      budgetPct: budget ? Math.round((cost / budget) * 100) : null, margin: missing.length ? null : contract! + extra - cost - toFinish!, missing };
   });
 }

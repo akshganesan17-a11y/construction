@@ -6,7 +6,8 @@ import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import * as auth from "@/lib/auth";
 import * as svc from "@/lib/service";
-import { markWork, setAdvance, setRate } from "@/lib/wages";
+import { markWork, setAdvance, setOvertime, setRate } from "@/lib/wages";
+import * as stage from "@/lib/stages";
 import { setAgreement } from "@/lib/owed";
 import * as cash from "@/lib/cash";
 import { hear, readBill, understand, type BillDraft } from "@/lib/ai";
@@ -85,11 +86,12 @@ export async function cashAction(f: FormData): Promise<State> {
 export async function decideCashAction(entry: number, ok: boolean, reason: string): Promise<State> { const u = await requireUser(); return attempt(async () => cash.decideCash(await db(), u, Number(entry), !!ok, String(reason ?? ""))); }
 export async function acceptAllAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => cash.acceptAll(await db(), u, id(f, "person") ?? 0, text(f, "ids").split(",").filter((x) => /^\d{1,15}$/.test(x)).map(Number))); }
 export async function cancelCashAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await cash.cancelCash(await db(), u, id(f, "id") ?? 0); return "Removed"; }); }
+const gstOf = (f: FormData): cash.GstInput => ({ gstRate: text(f, "gstRate"), gst: parsePaise(text(f, "gst")), gstin: text(f, "gstin"), hsn: text(f, "hsn") });
 export async function billAction(f: FormData): Promise<State> {
   const u = await requireUser();
   return attempt(async () => {
     svc.office(u);
-    await cash.addBill(await db(), u, { kind: text(f, "kind"), party: text(f, "party"), siteId: id(f, "site") ?? 0, category: text(f, "category"), billNo: text(f, "billNo"), date: text(f, "date"), due: text(f, "due"), amount: amountOf(f, "amount"), note: text(f, "note"), photoId: await photoOf(u, f) });
+    await cash.addBill(await db(), u, { kind: text(f, "kind"), party: text(f, "party"), siteId: id(f, "site") ?? 0, category: text(f, "category"), billNo: text(f, "billNo"), date: text(f, "date"), due: text(f, "due"), amount: amountOf(f, "amount"), note: text(f, "note"), photoId: await photoOf(u, f), paidAlready: text(f, "paidAlready") === "1", ...gstOf(f) });
     return "Bill added";
   });
 }
@@ -99,6 +101,12 @@ export async function siteMoneyAction(_: State, f: FormData): Promise<State> {
   const get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
   return attempt(async () => cash.setSiteMoney(await db(), u, id(f, "id") ?? 0, { contract: get("contract"), budget: get("budget"), toFinish: get("toFinish") }));
 }
+
+export async function stageAction(_: State, f: FormData): Promise<State> { const u = await requireUser(), extra = text(f, "kind") === "extra"; return attempt(async () => { await stage.addStage(await db(), u, id(f, "site") ?? 0, text(f, "kind"), text(f, "name"), amountOf(f, "amount")); return extra ? "Extra work added" : "Stage added"; }); }
+export async function usualStagesAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await stage.usualStages(await db(), u, id(f, "site") ?? 0); return "Stages added"; }); }
+export async function removeStageAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await stage.removeStage(await db(), u, id(f, "id") ?? 0); return "Removed"; }); }
+export async function askStageAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await stage.askStage(await db(), u, id(f, "id") ?? 0, text(f, "client"), text(f, "due"), gstOf(f)); return "Added to what the client owes"; }); }
+export async function overtimeAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setOvertime(await db(), u, Number(text(f, "times"))); return "Overtime pay saved"; }); }
 
 /** Voice or typed words become a draft. Nothing is saved here. */
 export async function draftAction(f: FormData): Promise<{ error: string } | { text: string; draft: Draft }> {
@@ -118,9 +126,9 @@ export async function agreementAction(_: State, f: FormData): Promise<State> {
   const u = await requireUser(), get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
   return attempt(async () => { const amount = get("amount"); await setAgreement(await db(), u, id(f, "id") ?? 0, id(f, "site") ?? 0, amount, get("before") ?? 0); return amount === null ? "Agreed amount removed" : "Agreed amount saved"; });
 }
-export async function markAction(date: string, site: number, lines: { name: string; item: string; count: string; rate: string }[]): Promise<State> {
+export async function markAction(date: string, site: number, lines: { name: string; item: string; count: string; rate: string; ot: string }[]): Promise<State> {
   const u = await requireUser();
-  return attempt(async () => markWork(await db(), u, String(date), Number(site), (Array.isArray(lines) ? lines : []).map((l) => ({ name: String(l.name).slice(0, 200), item: String(l.item), count: Number(l.count), rate: String(l.rate ?? "").trim() ? parsePaise(String(l.rate)) ?? NaN : null }))));
+  return attempt(async () => markWork(await db(), u, String(date), Number(site), (Array.isArray(lines) ? lines : []).map((l) => ({ name: String(l.name).slice(0, 200), item: String(l.item), count: Number(l.count), rate: String(l.rate ?? "").trim() ? parsePaise(String(l.rate)) ?? NaN : null, ot: String(l.ot ?? "").trim() ? Number(l.ot) : null }))));
 }
 export async function rateAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setRate(await db(), u, id(f, "id") ?? 0, text(f, "item"), parsePaise(text(f, "rate")) ?? NaN, text(f, "from")); return "Rate saved"; }); }
 export async function advanceAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setAdvance(await db(), u, id(f, "id") ?? 0, text(f, "amount").trim() ? parsePaise(text(f, "amount")) ?? NaN : 0); return "Advance saved"; }); }
