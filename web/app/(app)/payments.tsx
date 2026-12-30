@@ -54,6 +54,8 @@ function Explain({ t, sites, owner, people, bills, known, next, onSkip, onDone }
   const [parts, setParts] = useState<Part[]>(() => (t.splits.length ? t.splits.map((s) => ({ ...s, payee: s.payee ?? "", qty: s.qty ? String(s.qty) : "", amount: rupees(s.amount) })) : [{ ...blank, ...(t.status === "open" && t.suggestion ? { ...t.suggestion, payee: t.suggestion.payee ?? "" } : null), amount: rupees(t.amount) }]));
   const [note, setNote] = useState(t.note), [noting, setNoting] = useState(!!t.note), [more, setMore] = useState(false), [error, setError] = useState(""), [busy, go] = useTransition(), toast = useToast();
   const out = t.amount < 0, split = parts.length > 1;
+  const normalized=(name:string)=>name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+  const possible = t.status==="open" && !split && !parts[0].billId ? bills.filter(b=>b.kind===(out?"payable":"receivable") && b.left===Math.abs(t.amount) && b.date<=t.date && !b.closed).sort((a,b)=>Number(normalized(t.party).includes(normalized(b.party)))-Number(normalized(t.party).includes(normalized(a.party)))):[];
   const cats = CATEGORIES.filter((c) => c.dir === (out ? "out" : "in") && (owner || c.key !== "personal") && (!split || c.key !== "personal"));
   const set = (i: number, p: Partial<Part>) => setParts(parts.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const run = (fn: () => ReturnType<typeof flagAction>, said: string) => go(async () => { setError(""); const r = await safely(fn); if (r?.error) setError(r.error); else { toast(said); onDone(); } });
@@ -64,6 +66,8 @@ function Explain({ t, sites, owner, people, bills, known, next, onSkip, onDone }
     {t.stray && <Notice tone="warning">This came from a bank email, but your newer statement does not show it. If it was cancelled, or is listed again on another date, remove it.</Notice>}
     {t.stray && <SheetButton variant="text" label="Remove this payment" title="Remove this payment?" sub={`${inr(Math.abs(t.amount))} and its explanation will be removed.`}><Form action={removeStrayAction} variant="danger" button="Remove payment" busy="Removing…"><input type="hidden" name="id" value={t.id} /></Form></SheetButton>}
     {t.status === "open" && t.twin && <Notice tone="warning">The same amount went to them on {shortDay(t.twin)}. Check it was not paid twice.</Notice>}
+    {possible.length>0 && <div className="form"><Notice tone="info">Same amount as an open bill. Choose a match to avoid counting it twice, then check and save.</Notice>
+      {possible.slice(0,4).map(b=><Button key={b.id} onClick={()=>setParts([{...blank,category:b.category,siteId:b.siteId,billId:b.id,payee:b.party,amount:rupees(t.amount)}])}>{join(b.party,b.site,b.stage,b.billNo)}</Button>)}</div>}
     {parts.map((p, i) => {
       const c = category(p.category), open = fits(bills, p);
       return <div key={i} className={split ? "part" : "form"}>

@@ -16,7 +16,7 @@ export default async function Home() {
   if (!last) {
     const steps = [{ href: "/setup", t: "Add your sites", s: "The jobs you are working on now", ok: ss.length > 0 }, { href: "/setup", t: "Add your bank account", s: "A name and the last 4 digits", ok: acc.length > 0 }, { href: "/upload", t: "Upload a bank statement", s: "Excel, CSV or PDF from your bank", ok: false }];
     const next = steps.find((s) => !s.ok)!;
-    return <div className="narrow"><PageHead title={`Welcome, ${u.name.split(" ")[0]}`}>Three steps to your first site report.</PageHead><Rows>{steps.map((s) => <Row key={s.t} href={s.href} title={s.t} meta={s.s} pill={s.ok && "Done"} tone="success" />)}</Rows><Actions><ButtonLink variant="primary" href={next.href}>{next.t}</ButtonLink></Actions></div>;
+    return <div className="narrow"><PageHead title={`Welcome, ${u.name.split(" ")[0]}`}>Start with a bank statement or record spending directly.</PageHead><Rows>{steps.map((s) => <Row key={s.t} href={s.href} title={s.t} meta={s.s} pill={s.ok && "Done"} tone="success" />)}</Rows><Actions><ButtonLink variant="primary" href={next.href}>{next.t}</ButtonLink>{ss.length>0 && <ButtonLink href="/cash">Record cash instead</ButtonLink>}</Actions></div>;
   }
   const r = await report(d, u, shift(last, -6), last), sum = (k: string) => bl.filter((b) => b.kind === k).reduce((t, b) => t + b.left, 0);
   const asks = wait.filter((c) => c.kind === "request"), checks = wait.filter((c) => c.kind === "spent"), late = bl.filter((b) => b.overdue), now = today();

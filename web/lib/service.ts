@@ -59,7 +59,7 @@ export async function renameAccount(d: Db, a: Actor, id: number, name: string) {
   });
 }
 export const sites = async (d: Db, a: Actor) =>
-  (await d.q("select id, name, active from site where firm_id=$1 order by active desc, name", [a.firmId]))
+  (await d.q("select id, name, active from site where firm_id=$1 and ($2::bigint is null or exists(select 1 from app_user u where u.id=$2 and u.firm_id=site.firm_id and (allowed_sites is null or site.id=any(allowed_sites)))) order by active desc, name", [a.firmId,a.role==="supervisor"?a.id:null]))
     .map((s) => ({ id: Number(s.id), name: s.name as string, active: s.active as boolean }));
 export const accounts = async (d: Db, a: Actor) =>
   (office(a), await d.q("select id, name from bank_account where firm_id=$1 order by name", [a.firmId])).map((s) => ({ id: Number(s.id), name: s.name as string }));
@@ -121,7 +121,7 @@ export type Txn = {
   emailed: boolean; stray: boolean;
 };
 
-export type Filter = { status?: "open" | "done"; from?: string; to?: string; siteId?: number; limit?: number };
+export type Filter = { search?:string; category?:string; status?: "open" | "done"; from?: string; to?: string; siteId?: number; limit?: number };
 
 /** The owner's personal payments: others see that money left, but not who it went to. */
 function guard(t: Txn, a: Actor): Txn {
@@ -145,8 +145,12 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
      left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id left join payee rc on rc.id=r.payee_id
      where t.firm_id=$1 and ($2::text is null or t.status=$2) and ($3::date is null or t.txn_date>=$3) and ($4::date is null or t.txn_date<=$4)
        and ($5::bigint is null or exists (select 1 from allocation l where l.txn_id=t.id and l.site_id=$5))
+       and ($7::text is null or exists(select 1 from allocation l where l.txn_id=t.id and l.category=$7))
+       and ($8::text is null or (($9::boolean or not exists(select 1 from allocation l where l.txn_id=t.id and l.category='personal'))
+         and (strpos(lower(concat_ws(' ',t.party,t.description,t.ref,t.note)),lower($8))>0 or exists(
+           select 1 from allocation l left join payee pe on l.payee_id=pe.id where l.txn_id=t.id and strpos(lower(concat_ws(' ',pe.name,l.item)),lower($8))>0))))
      order by t.txn_date desc, t.account_id, t.seq desc limit $6`,
-    [a.firmId, f.status ?? null, f.from ?? null, f.to ?? null, f.siteId ?? null, f.limit ?? 200]);
+    [a.firmId, f.status ?? null, f.from ?? null, f.to ?? null, f.siteId ?? null, f.limit ?? 200, f.category||null, typeof f.search==="string"?f.search.trim().slice(0,100)||null:null, a.role==="owner"]);
   return rows.map((r) => guard({ ...r, id: Number(r.id), amount: Number(r.amount), hidden: false } as Txn, a));
 }
 
@@ -183,7 +187,7 @@ export async function renamePayee(d: Db, a: Actor, id: number, name: string) {
 }
 export type Payee = { kind: string; name: string };
 /** Names only, for everyone who records payments. The ones paid most recently come first. */
-export const payees = async (d: Db, a: Actor): Promise<Payee[]> => d.q(`select p.kind, p.name from payee p where p.firm_id=$1 order by greatest(
+export const payees = async (d: Db, a: Actor): Promise<Payee[]> => a.role === "supervisor" ? d.q(`select distinct p.kind,p.name from payee p join app_user u on u.firm_id=p.firm_id where p.firm_id=$1 and u.id=$2 and (u.allowed_sites is null or exists (select 1 from work_day w where w.payee_id=p.id and w.site_id=any(u.allowed_sites)) or exists(select 1 from cash_entry c where c.payee_id=p.id and c.site_id=any(u.allowed_sites))) order by name`,[a.firmId,a.id]) : d.q(`select p.kind, p.name from payee p where p.firm_id=$1 order by greatest(
   (select max(t.txn_date) from allocation l join bank_txn t on t.id=l.txn_id where l.payee_id=p.id), (select max(c.entry_date) from cash_entry c where c.payee_id=p.id)) desc nulls last, p.name`, [a.firmId]);
 /** Whose bill it is. A payment for a bill always belongs to them. */
 export const billPayee = async (q: Sql, a: Actor, id: number) => { const [b] = await q("select payee_id from bill where firm_id=$1 and id=$2", [a.firmId, id]); return b?.payee_id ? Number(b.payee_id) : null; };
@@ -327,3 +331,17 @@ export const history = (d: Db, a: Actor) => (office(a), d.q(
      case when $2='owner' or not exists (select 1 from allocation x where x.txn_id=t.id and x.category='personal') then t.party else 'Owner''s personal' end as party
    from audit_log l join app_user u on u.id=l.user_id left join bank_txn t on t.id=l.txn_id
    where l.firm_id=$1 order by l.id desc limit 200`, [a.firmId, a.role]));
+
+/** Null retains access to all sites for existing teams. An empty selection grants none. */
+export async function setAccess(d: Db, a: Actor, person: number, ids: number[] | null) {
+  if (a.role !== "owner") throw new UserError("Only the owner can change site access.");
+  await d.tx(async q => {
+    await checkSupervisor(q, a, person);
+    if (ids && (await q("select id from site where firm_id=$1 and id=any($2::bigint[])", [a.firmId, ids])).length !== ids.length) throw new UserError("Choose sites in your firm.");
+    const [p] = await q("update app_user set allowed_sites=$3 where firm_id=$1 and id=$2 returning name", [a.firmId, person, ids]);
+    await log(q,a,"Changed site access",p.name + ": " + (ids === null ? "All" : ids.join(", ") || "None"));
+  });
+}
+export async function checkAccess(q: Sql, a: Actor, site: number) {
+  if (a.role === "supervisor" && !(await q("select 1 from app_user where firm_id=$1 and id=$2 and active and (allowed_sites is null or $3=any(allowed_sites))",[a.firmId,a.id,site])).length) throw new UserError("Choose an assigned site.");
+}

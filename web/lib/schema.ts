@@ -126,6 +126,23 @@ create table work_day (
   unique (payee_id, site_id, work_date, item), foreign key (firm_id, payee_id) references payee (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id), foreign key (firm_id, created_by) references app_user (firm_id, id));
 create index work_day_i on work_day (firm_id, work_date);
 `;
+const V10 = `
+alter table app_user add column allowed_sites bigint[];
+alter table firm add column trial_until timestamptz not null default (now() + interval '14 days'), add column paid_until timestamptz;
+create table checkout (
+  ref text primary key, firm_id bigint not null references firm, amount integer not null check(amount > 0),
+  months int not null check(months in (1,12)), link_id text unique, url text, expires timestamptz not null,
+  paid_at timestamptz, payment_id text unique);
+create index firm_payments on checkout(firm_id,expires);
+alter table bill add column stage text not null default '', add column item text not null default '',
+  add column qty numeric(14,3), add column unit text not null default '', add column gst bigint,
+  add column tax_code text not null default '', add column interstate boolean not null default false,
+  add column entry_key text, add unique (firm_id, entry_key);
+create table material_budget (
+  firm_id bigint not null references firm, site_id bigint not null, item text not null, unit text not null,
+  qty numeric(14,3) not null check(qty>0), amount bigint not null check(amount>0),
+  foreign key (firm_id,site_id) references site(firm_id,id), primary key(site_id,item,unit));
+`;
 const V9 = `
 alter table mail_in drop constraint mail_in_status_check;
 alter table mail_in add constraint mail_in_status_check check (status in ('added','known','no_account','unread','check'));
@@ -136,4 +153,4 @@ const LOCK = `do $$ declare t record; begin
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK];

@@ -1,7 +1,8 @@
+import { quantity } from "./register";
 import type { Db } from "./db";
 import { CASH_CATEGORIES, COSTS, DETAILS } from "./categories";
 import { inr } from "./money";
-import { billPayee, checkBill, checkSupervisor, log, office, savePayee, SETTLED, UserError, type Actor } from "./service";
+import { checkAccess, billPayee, checkBill, checkSupervisor, log, office, savePayee, SETTLED, UserError, type Actor } from "./service";
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 export const today = () => new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); // India
@@ -49,6 +50,7 @@ export async function addCash(d: Db, a: Actor, i: CashInput) {
     if (c.site) { siteId = i.siteId ?? null; await siteOk(d.q, a, siteId); }
   }
   return d.tx(async (q) => {
+    if (siteId) await checkAccess(q,a,siteId);
     if (!own && (i.kind !== "spent" || person !== a.id)) await checkSupervisor(q, a, person);
     if (i.photoId && !(await q("select 1 from photo where firm_id=$1 and id=$2 and user_id=$3", [a.firmId, i.photoId, a.id])).length) throw new UserError("Photo not found.");
     const billId = !own && i.kind === "spent" ? i.billId ?? null : null;
@@ -119,22 +121,23 @@ export async function balances(d: Db, a: Actor): Promise<Balance[]> {
 }
 
 export type Bill = {
+  stage:string; item:string; qty:number|null; unit:string; gst:number|null; taxCode:string; interstate:boolean;
   id: number; kind: "payable" | "receivable"; party: string; siteId: number; site: string; category: string; billNo: string; date: string; due: string | null;
   amount: number; left: number; note: string; closed: boolean; photoId: number | null; overdue: boolean; payeeId: number | null;
 };
 export async function bills(d: Db, a: Actor, openOnly = true): Promise<Bill[]> {
   office(a);
   const rows = await d.q(
-    `select b.id, b.kind, b.party, b.site_id, s.name as site, b.category, b.bill_no as "billNo", to_char(b.bill_date,'YYYY-MM-DD') as date, to_char(b.due_date,'YYYY-MM-DD') as due,
+    `select b.stage,b.item,b.qty,b.unit,b.gst,b.tax_code,b.interstate,b.id, b.kind, b.party, b.site_id, s.name as site, b.category, b.bill_no as "billNo", to_char(b.bill_date,'YYYY-MM-DD') as date, to_char(b.due_date,'YYYY-MM-DD') as due,
        b.amount, b.note, b.closed, b.photo_id, b.payee_id, ${SETTLED} as settled
      from bill b join site s on s.id=b.site_id where b.firm_id=$1 order by coalesce(b.due_date, b.bill_date), b.id`, [a.firmId]);
   return rows.map((r) => {
     const amount = Number(r.amount), left = r.closed ? 0 : amount - Number(r.settled);
-    return { id: Number(r.id), kind: r.kind, party: r.party, siteId: Number(r.site_id), site: r.site, category: r.category, billNo: r.billNo, date: r.date, due: r.due,
+    return { stage:r.stage,item:r.item,qty:r.qty===null?null:Number(r.qty),unit:r.unit,gst:r.gst===null?null:Number(r.gst),taxCode:r.tax_code,interstate:r.interstate,id: Number(r.id), kind: r.kind, party: r.party, siteId: Number(r.site_id), site: r.site, category: r.category, billNo: r.billNo, date: r.date, due: r.due,
       amount, left, note: r.note, closed: r.closed, photoId: r.photo_id && Number(r.photo_id), overdue: left > 0 && !!r.due && r.due < today(), payeeId: r.payee_id && Number(r.payee_id) };
   }).filter((b) => !openOnly || b.left > 0);
 }
-export async function addBill(d: Db, a: Actor, i: { kind: string; party: string; siteId: number; category: string; billNo: string; date: string; due: string; amount: number; note: string; photoId?: number | null }) {
+export async function addBill(d: Db, a: Actor, i: { key?:string; stage?:string; item?:string; qty?:number; unit?:string; gst?:number|null; taxCode?:string; interstate?:boolean; kind: string; party: string; siteId: number; category: string; billNo: string; date: string; due: string; amount: number; note: string; photoId?: number | null }) {
   office(a);
   const party = i.party.trim().replace(/\s+/g, " ").slice(0, 80);
   if (!party) throw new UserError("Enter a name.");
@@ -144,14 +147,21 @@ export async function addBill(d: Db, a: Actor, i: { kind: string; party: string;
   if (i.due && (!isDate(i.due) || i.due < i.date)) throw new UserError("The due date cannot be before the bill date.");
   await siteOk(d.q, a, i.siteId);
   const no = i.billNo.trim().slice(0, 40);
-  if (no && (await d.q("select 1 from bill where firm_id=$1 and kind=$2 and lower(party)=lower($3) and lower(bill_no)=lower($4) and not closed", [a.firmId, i.kind, party, no])).length)
+  const stage=i.kind==="receivable"?i.stage?.trim().slice(0,80)||"":"";
+  const item=i.kind==="payable" && i.category==="material"?i.item?.trim().replace(/\s+/g," ").slice(0,60)||"":"";
+  if(item) quantity(i.qty??0,i.unit??"");
+  if(i.gst!=null && (!Number.isSafeInteger(i.gst)||i.gst<0||i.gst>=i.amount)) throw new UserError("Check GST against the bill total.");
+  if(i.taxCode && !/^\d{4,8}$/.test(i.taxCode)) throw new UserError("Enter a 4 to 8 digit HSN or SAC.");
+  await d.tx(async q=>{
+    await q("select id from firm where id=$1 for update",[a.firmId]);
+    if(i.key && (await q("select 1 from bill where firm_id=$1 and entry_key=$2",[a.firmId,i.key])).length) return;
+    if (no && (await q("select 1 from bill where firm_id=$1 and kind=$2 and lower(party)=lower($3) and lower(bill_no)=lower($4) and not closed", [a.firmId, i.kind, party, no])).length)
     throw new UserError("You already entered this bill number for this party.");
-  await d.tx(async (q) => {
     const payeeId = i.kind === "payable" && DETAILS[i.category]?.payee ? (await savePayee(q, a, i.category, party)).id : null;
-    await q("insert into bill (firm_id, kind, party, site_id, category, bill_no, bill_date, due_date, amount, note, photo_id, created_by, payee_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-      [a.firmId, i.kind, party, i.siteId, i.kind === "payable" ? i.category : "client", no, i.date, i.due || null, i.amount, i.note.trim().slice(0, 300), i.photoId ?? null, a.id, payeeId]);
+    await q("insert into bill (firm_id, kind, party, site_id, category, bill_no, bill_date, due_date, amount, note, photo_id, created_by, payee_id,entry_key,stage,item,qty,unit,gst,tax_code,interstate) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
+      [a.firmId, i.kind, party, i.siteId, i.kind === "payable" ? i.category : "client", no, i.date, i.due || null, i.amount, i.note.trim().slice(0, 300), i.photoId ?? null, a.id, payeeId,i.key||null,stage,item,item?i.qty:null,item?i.unit:"",i.gst??null,i.taxCode??"",!!i.interstate]);
+    await log(q, a, i.kind === "payable" ? "Added bill to pay" : "Added client bill", `${party} ${inr(i.amount)}`);
   });
-  await log(d.q, a, i.kind === "payable" ? "Added bill to pay" : "Added client bill", `${party} ${inr(i.amount)}`);
 }
 /** For a bill entered by mistake, or a balance nobody will pay. */
 export async function closeBill(d: Db, a: Actor, id: number) {
@@ -170,7 +180,7 @@ export async function setSiteMoney(d: Db, a: Actor, id: number, v: { contract: n
 
 export type Position = {
   id: number; name: string; active: boolean; contract: number | null; budget: number | null; toFinish: number | null;
-  received: number; paidBank: number; paidCash: number; unpaid: number; clientDue: number; cost: number; budgetPct: number | null;
+  accrued: number; received: number; paidBank: number; paidCash: number; unpaid: number; clientDue: number; cost: number; budgetPct: number | null;
   /** Shown only when nothing in `missing`. */
   margin: number | null; missing: string[];
 };
@@ -185,19 +195,73 @@ export async function positions(d: Db, a: Actor): Promise<Position[]> {
        coalesce((select sum(c.amount) from cash_entry c where c.site_id=s.id and c.kind='spent' and c.status='ok'),0) as cash,
        (select count(*)::int from cash_entry c where c.site_id=s.id and c.kind='spent' and c.status='pending') as waiting
      from site s where s.firm_id=$1 order by s.active desc, s.name`, [a.firmId, outs]);
+  const [labour, matches] = await Promise.all([accruals(d,a), candidates(d,a)]);
   const open = await bills(d, a), [{ n }] = await d.q("select count(*)::int as n from bank_txn where firm_id=$1 and status='open'", [a.firmId]);
   const fresh = new Date(Date.parse(today()) - 30 * 864e5).toISOString().slice(0, 10), num = (x: unknown) => (x === null ? null : Number(x));
   return rows.map((r) => {
     const id = Number(r.id), sum = (k: string) => open.filter((b) => b.siteId === id && b.kind === k).reduce((x, b) => x + b.left, 0);
     const contract = num(r.contract_value), budget = num(r.budget), toFinish = num(r.cost_to_finish);
-    const paidBank = Number(r.bank), paidCash = Number(r.cash), unpaid = sum("payable"), cost = paidBank + paidCash + unpaid;
+    const work=labour.filter(w=>Number(w.site_id)===id);
+    const accrued=work.reduce((t,w)=>t+Math.max(0,Number(w.earned)-Number(w.covered)),0);
+    const paidBank = Number(r.bank), paidCash = Number(r.cash), unpaid = sum("payable"), cost = paidBank + paidCash + unpaid + accrued;
     const missing = [
+      ...(matches.some(m=>m.site===id) ? ["review possible duplicate bills"] : []),
+      ...(work.some(w=>w.missing) ? ["daily wage rates"] : []),
+      ...(work.some(w=>w.fixed || w.unnamed || w.other || Number(w.old_advance)>0 || open.some(b=>b.siteId===id && b.category==="labour")) ? ["review mixed labour bills, advances or payments across sites"] : []),
       ...(contract === null ? ["contract value"] : []),
       ...(toFinish === null ? ["cost left to finish"] : r.at < fresh ? ["a newer figure for cost left to finish"] : []),
       ...(n ? [`${n} unexplained bank payment${n === 1 ? "" : "s"}`] : []),
       ...(r.waiting ? [`${r.waiting} cash expense${r.waiting === 1 ? "" : "s"} to check`] : []),
     ];
-    return { id, name: r.name, active: r.active, contract, budget, toFinish, received: Number(r.received), paidBank, paidCash, unpaid, clientDue: sum("receivable"), cost,
+    return { id, name: r.name, active: r.active, contract, budget, toFinish, received: Number(r.received), paidBank, paidCash, accrued, unpaid, clientDue: sum("receivable"), cost,
       budgetPct: budget ? Math.round((cost / budget) * 100) : null, margin: missing.length ? null : contract! - cost - toFinish!, missing };
   });
+}
+
+/** Payments already categorised without choosing the bill. Never silently pair equal amounts. */
+export async function candidates(d: Db, a: Actor) {
+  office(a);
+  return (await d.q(`with payments as (
+    select 'bank' as source, l.id, l.firm_id,l.site_id,l.category,l.amount,l.payee_id,t.txn_date as dt,t.party from allocation l join bank_txn t on t.id=l.txn_id where l.firm_id=$1 and l.bill_id is null
+    union all select 'cash',c.id,c.firm_id,c.site_id,c.category,c.amount,c.payee_id,c.entry_date,c.note from cash_entry c where c.firm_id=$1 and c.bill_id is null and c.status='ok' and c.kind='spent')
+    select p.source,p.id,b.id as bill,b.site_id,p.party,to_char(p.dt,'YYYY-MM-DD') as dt,p.amount
+    from payments p join bill b on b.firm_id=p.firm_id and b.site_id=p.site_id and b.category=p.category
+    where not b.closed and p.dt>=b.bill_date and (p.payee_id is null or p.payee_id=b.payee_id)
+    and p.amount=b.amount-(${SETTLED}) order by p.dt desc`,[a.firmId])).map(x=>({
+      source:String(x.source), id:Number(x.id), bill:Number(x.bill), site:Number(x.site_id), party:String(x.party), date:String(x.dt), amount:Number(x.amount)
+    }));
+}
+export async function linkPayment(d:Db,a:Actor,source:string,id:number,bill:number) {
+  office(a);
+  const bank=source==="bank";
+  if (!bank && source!=="cash") throw new UserError("Choose a payment.");
+  const table=bank?"allocation":"cash_entry";
+  await d.tx(async q=>{
+    const [p]=await q(`select * from ${table} where firm_id=$1 and id=$2 and bill_id is null ${bank?"":"and kind='spent' and status='ok'"} for update`,[a.firmId,id]);
+    if(!p) throw new UserError("Payment changed. Check again.");
+    await checkBill(q,a,bill,p.category,Number(p.site_id),Number(p.amount));
+    const [b]=await q(`select b.category,b.payee_id,b.party,b.amount-(${SETTLED}) as due from bill b where b.firm_id=$1 and b.id=$2`,[a.firmId,bill]);
+    if(b.category!==p.category || (p.payee_id && String(p.payee_id)!==String(b.payee_id)) || Number(b.due)!==Number(p.amount)) throw new UserError("This payment no longer matches.");
+    await q(`update ${table} set bill_id=$3,payee_id=coalesce(payee_id,$4) where firm_id=$1 and id=$2`,[a.firmId,id,bill,b.payee_id]);
+    await log(q,a,"Matched bill",b.party+" "+inr(Number(p.amount)),bank?Number(p.txn_id):null);
+  });
+}
+
+/** Accrue daily work once. A payment spanning sites needs review before quoting a per-site margin. */
+async function accruals(d:Db,a:Actor) {
+  const rows=await d.q(`with earned as (
+    select w.payee_id,w.site_id,sum(round(w.count*w.rate)) as earned,bool_or(w.rate is null) as missing,
+      min(min(w.work_date)) over(partition by w.payee_id) as start_date
+    from work_day w where firm_id=$1 group by w.payee_id,w.site_id
+  ), paid as (
+    select l.payee_id,l.site_id,l.amount,t.txn_date dt from allocation l join bank_txn t on t.id=l.txn_id where l.firm_id=$1 and l.category='labour'
+    union all select payee_id,site_id,amount,entry_date from cash_entry where firm_id=$1 and category='labour' and status='ok' and kind='spent'
+  )
+  select e.*,p.old_advance,
+    coalesce((select sum(amount) from paid x where x.payee_id=e.payee_id and x.site_id=e.site_id and x.dt>=e.start_date),0) as covered,
+    exists(select from paid x where x.site_id=e.site_id and x.payee_id is null and x.dt>=e.start_date) as unnamed,
+    exists(select from paid x where x.payee_id=e.payee_id and x.site_id<>e.site_id and x.dt>=e.start_date) as other,
+    exists(select from agreement ag where ag.payee_id=e.payee_id and ag.site_id=e.site_id) as fixed
+    from earned e join payee p on p.id=e.payee_id`,[a.firmId]);
+  return rows;
 }

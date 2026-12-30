@@ -1,3 +1,4 @@
+import { canWrite } from "@/lib/billing";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { db } from "@/lib/db";
@@ -8,6 +9,7 @@ export async function POST(req: Request) {
   const say = (text: string, status = 200) => new Response(text, { status, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" } });
   const code = req.headers.get("authorization")?.trim().match(/^(?:Bearer\s+)?(\S{1,100})$/i)?.[1], d = await db(), owner = code ? await mailOwner(d, code) : null;
   if (!owner) return say("Wrong code. Make a new one under Bank emails.", 401);
+  if(!await canWrite(d,owner.firmId)) return say("Plan expired",402);
   if (Number(req.headers.get("content-length") ?? 0) > 20000) return say("Not a payment");
   const body = (await req.text()).slice(0, 20000);
   let text = body;

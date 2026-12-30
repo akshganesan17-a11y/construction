@@ -38,7 +38,7 @@ export const COSTS = CATEGORIES.filter((c) => c.dir === "out" && c.effect === "s
 /** What else is worth knowing about a payment. All of it is optional. `items` are offered until the firm has its own. */
 export type Detail = { payee?: string; who?: string; item: string; items: string[]; qty?: boolean; /** Work is often done for a price agreed at the start. */ agreed?: boolean };
 export const DETAILS: Record<string, Detail> = {
-  labour: { payee: "Who did the work?", who: "Workers", item: "What type of labour?", items: ["Mason", "Helper", "Carpenter", "Bar bender", "Electrician", "Plumber", "Painter"], agreed: true },
+  labour: { payee: "Who did the work?", who: "Workers", item: "What type of labour?", items: ["Mason", "Helper", "Carpenter", "Bar bender", "Electrician", "Plumber", "Painter", "Welder", "Tile layer", "Site engineer", "Foreman", "Scaffolder", "Concrete finisher", "Roofer", "Steel fixer", "Shuttering carpenter", "Machine operator", "Driver", "Fitter", "Fabricator", "Glazier", "Waterproofer", "Plasterer", "Surveyor", "Watchman", "Cleaner", "Gardener", "Stone cutter", "Grinder", "Polisher", "Ceiling installer", "HVAC technician", "Duct fitter", "Rigger", "Paver"], agreed: true },
   material: { payee: "Which vendor?", who: "Vendors", item: "Which material?", items: ["Cement", "Steel", "M-sand", "Bricks", "Jelly", "Tiles", "Paint"], qty: true },
   subcontractor: { payee: "Which subcontractor?", who: "Subcontractors", item: "What type of work?", items: ["Civil", "Electrical", "Plumbing", "Painting", "Tiling", "Carpentry"], agreed: true },
   site_other: { item: "What was it?", items: ["Transport", "Machine rent", "Diesel", "Food", "Permit"] },

@@ -1,4 +1,5 @@
 "use server";
+import { checkout,canWrite } from "@/lib/billing";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -40,8 +41,10 @@ export async function loginAction(_: State, f: FormData): Promise<State> {
 }
 export async function signupAction(_: State, f: FormData): Promise<State> {
   const code = Buffer.from(process.env.SIGNUP_CODE ?? ""), given = Buffer.from(text(f, "code"));
+  if (process.env.PUBLIC_SIGNUP!=="true") {
   if (!code.length) return { error: "Sign-up is closed." };
   if (code.length !== given.length || !timingSafeEqual(code, given)) return { error: "That invite code is not right." };
+  }
   const r = await attempt(async () => {
     const d = await db(), password = text(f, "password");
     await auth.createFirm(d, { firm: text(f, "firm"), name: text(f, "name"), email: text(f, "email"), password });
@@ -75,34 +78,38 @@ async function photoOf(u: svc.Actor, f: FormData) {
   return p instanceof File && p.size ? cash.addPhoto(await db(), u, new Uint8Array(await p.arrayBuffer())) : null;
 }
 export async function cashAction(f: FormData): Promise<State> {
-  const u = await requireUser(), kind = text(f, "kind") as cash.CashInput["kind"];
+  const u = await writer(), kind = text(f, "kind") as cash.CashInput["kind"];
   return attempt(async () => {
+    if(text(f,"sender") && (u.role!=="supervisor" || text(f,"sender")!==u.firmId+":"+u.id)) throw new svc.UserError("Sign in to the account that saved this expense.");
     await cash.addCash(await db(), u, { kind, personId: id(f, "person") ?? undefined, date: text(f, "date"), amount: amountOf(f, "amount"), category: text(f, "category"), siteId: id(f, "site"), billId: id(f, "bill"), payee: text(f, "payee").slice(0, 200),
       note: text(f, "note"), key: text(f, "key"), photoId: await photoOf(u, f) });
     return kind === "request" ? "Request sent" : "Saved";
   });
 }
-export async function decideCashAction(entry: number, ok: boolean, reason: string): Promise<State> { const u = await requireUser(); return attempt(async () => cash.decideCash(await db(), u, Number(entry), !!ok, String(reason ?? ""))); }
-export async function acceptAllAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => cash.acceptAll(await db(), u, id(f, "person") ?? 0, text(f, "ids").split(",").filter((x) => /^\d{1,15}$/.test(x)).map(Number))); }
-export async function cancelCashAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await cash.cancelCash(await db(), u, id(f, "id") ?? 0); return "Removed"; }); }
+export async function decideCashAction(entry: number, ok: boolean, reason: string): Promise<State> { const u = await writer(); return attempt(async () => cash.decideCash(await db(), u, Number(entry), !!ok, String(reason ?? ""))); }
+export async function acceptAllAction(_: State, f: FormData): Promise<State> { const u = await writer(); return attempt(async () => cash.acceptAll(await db(), u, id(f, "person") ?? 0, text(f, "ids").split(",").filter((x) => /^\d{1,15}$/.test(x)).map(Number))); }
+export async function cancelCashAction(_: State, f: FormData): Promise<State> { const u = await writer(); return attempt(async () => { await cash.cancelCash(await db(), u, id(f, "id") ?? 0); return "Removed"; }); }
 export async function billAction(f: FormData): Promise<State> {
-  const u = await requireUser();
+  const u = await writer();
   return attempt(async () => {
     svc.office(u);
-    await cash.addBill(await db(), u, { kind: text(f, "kind"), party: text(f, "party"), siteId: id(f, "site") ?? 0, category: text(f, "category"), billNo: text(f, "billNo"), date: text(f, "date"), due: text(f, "due"), amount: amountOf(f, "amount"), note: text(f, "note"), photoId: await photoOf(u, f) });
+    await cash.addBill(await db(), u, {
+      key:text(f,"key"),stage:text(f,"stage"),item:text(f,"item"),qty:Number(text(f,"qty")),unit:text(f,"unit"),
+      gst:text(f,"gst").trim()?parsePaise(text(f,"gst"))??NaN:null,taxCode:text(f,"taxCode").trim(),interstate:text(f,"taxMode")==="inter",
+      kind: text(f, "kind"), party: text(f, "party"), siteId: id(f, "site") ?? 0, category: text(f, "category"), billNo: text(f, "billNo"), date: text(f, "date"), due: text(f, "due"), amount: amountOf(f, "amount"), note: text(f, "note"), photoId: await photoOf(u, f) });
     return "Bill added";
   });
 }
-export async function closeBillAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await cash.closeBill(await db(), u, id(f, "id") ?? 0); return "Bill closed"; }); }
+export async function closeBillAction(_: State, f: FormData): Promise<State> { const u = await writer(); return attempt(async () => { await cash.closeBill(await db(), u, id(f, "id") ?? 0); return "Bill closed"; }); }
 export async function siteMoneyAction(_: State, f: FormData): Promise<State> {
-  const u = await requireUser();
+  const u = await writer();
   const get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
   return attempt(async () => cash.setSiteMoney(await db(), u, id(f, "id") ?? 0, { contract: get("contract"), budget: get("budget"), toFinish: get("toFinish") }));
 }
 
 /** Voice or typed words become a draft. Nothing is saved here. */
 export async function draftAction(f: FormData): Promise<{ error: string } | { text: string; draft: Draft }> {
-  const u = await requireUser(), d = await db();
+  const u = await writer(), d = await db();
   try {
     const sites = (await svc.sites(d, u)).filter((s) => s.active), audio = f.get("audio");
     const said = audio instanceof File ? await hear(d, u, audio, sites) : text(f, "text").trim();
@@ -111,23 +118,23 @@ export async function draftAction(f: FormData): Promise<{ error: string } | { te
   } catch (e) { if (e instanceof svc.UserError) return { error: e.message }; throw e; }
 }
 
-export async function addSiteAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
-export async function addPayeeAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addPayee(await db(), u, text(f, "kind"), text(f, "name")); return "Name added"; }); }
-export async function renamePayeeAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => svc.renamePayee(await db(), u, Number(f.get("id")), text(f, "name"))); }
+export async function addSiteAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => { await svc.addSite(await db(), u, text(f, "name")); return "Site added"; }); }
+export async function addPayeeAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => { await svc.addPayee(await db(), u, text(f, "kind"), text(f, "name")); return "Name added"; }); }
+export async function renamePayeeAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => svc.renamePayee(await db(), u, Number(f.get("id")), text(f, "name"))); }
 export async function agreementAction(_: State, f: FormData): Promise<State> {
-  const u = await requireUser(), get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
+  const u = await writer(), get = (k: string) => (text(f, k).trim() ? parsePaise(text(f, k)) ?? NaN : null);
   return attempt(async () => { const amount = get("amount"); await setAgreement(await db(), u, id(f, "id") ?? 0, id(f, "site") ?? 0, amount, get("before") ?? 0); return amount === null ? "Agreed amount removed" : "Agreed amount saved"; });
 }
 export async function markAction(date: string, site: number, lines: { name: string; item: string; count: string; rate: string }[]): Promise<State> {
-  const u = await requireUser();
+  const u = await writer();
   return attempt(async () => markWork(await db(), u, String(date), Number(site), (Array.isArray(lines) ? lines : []).map((l) => ({ name: String(l.name).slice(0, 200), item: String(l.item), count: Number(l.count), rate: String(l.rate ?? "").trim() ? parsePaise(String(l.rate)) ?? NaN : null }))));
 }
-export async function rateAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setRate(await db(), u, id(f, "id") ?? 0, text(f, "item"), parsePaise(text(f, "rate")) ?? NaN, text(f, "from")); return "Rate saved"; }); }
-export async function advanceAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await setAdvance(await db(), u, id(f, "id") ?? 0, text(f, "amount").trim() ? parsePaise(text(f, "amount")) ?? NaN : 0); return "Advance saved"; }); }
+export async function rateAction(_: State, f: FormData): Promise<State> { const u = await writer(); return attempt(async () => { await setRate(await db(), u, id(f, "id") ?? 0, text(f, "item"), parsePaise(text(f, "rate")) ?? NaN, text(f, "from")); return "Rate saved"; }); }
+export async function advanceAction(_: State, f: FormData): Promise<State> { const u = await writer(); return attempt(async () => { await setAdvance(await db(), u, id(f, "id") ?? 0, text(f, "amount").trim() ? parsePaise(text(f, "amount")) ?? NaN : 0); return "Advance saved"; }); }
 /** Emails that were waiting for these digits come in at once. */
 const placed = async (u: svc.Actor, said: string) => { const n = await mail.placeWaiting(await db(), u); return n ? `${said}, with ${n} ${n === 1 ? "payment" : "payments"} from email` : said; };
-export async function addAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }
-export async function renameAccountAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.renameAccount(await db(), u, Number(f.get("id")), text(f, "name")); return placed(u, "Account saved"); }); }
+export async function addAccountAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => { await svc.addAccount(await db(), u, text(f, "name")); return placed(u, "Account added"); }); }
+export async function renameAccountAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => { await svc.renameAccount(await db(), u, Number(f.get("id")), text(f, "name")); return placed(u, "Account saved"); }); }
 
 /** `hello`: send a first notification, so the person sees that it works. */
 export async function addDeviceAction(device: string, hello: boolean): Promise<State> {
@@ -145,29 +152,29 @@ export async function removeDeviceAction(endpoint: string): Promise<State> { con
 
 /** Reads a bill photo into a draft. Nothing is saved here. */
 export async function scanAction(f: FormData): Promise<{ error: string } | BillDraft> {
-  const u = await requireUser(), p = f.get("photo");
+  const u = await writer(), p = f.get("photo");
   try {
     if (!(p instanceof File) || !p.size || p.size > 1_500_000) return { error: "That photo could not be read. Try another one." };
     return await readBill(await db(), u, new Uint8Array(await p.arrayBuffer()), cash.today());
   } catch (e) { if (e instanceof svc.UserError) return { error: e.message }; throw e; }
 }
-export async function mailCodeAction(): Promise<State> { const u = await requireUser(); return attempt(async () => `Your code is ${await mail.newMailCode(await db(), u)}`); }
+export async function mailCodeAction(): Promise<State> { const u = await writer(); return attempt(async () => `Your code is ${await mail.newMailCode(await db(), u)}`); }
 export async function stopMailAction(): Promise<State> { const u = await requireUser(); return attempt(async () => { await mail.stopMail(await db(), u); return "Bank emails disconnected"; }); }
 export async function pasteMailAction(_: State, f: FormData): Promise<State> {
-  const u = await requireUser();
+  const u = await writer();
   return attempt(async () => ({ added: "Payment added", known: "That payment is already here", no_account: "Read. Now add that bank account", unread: "Saved, but not all of it could be read", ignored: "", refused: "", check: "" })[await mail.pasteMail(await db(), u, text(f, "text"))]);
 }
-export async function heldAction(f: FormData): Promise<State> { const u = await requireUser(), real = text(f, "real") === "1"; return attempt(async () => { await mail.answerHeld(await db(), u, id(f, "id") ?? 0, real); return real ? "Payment added" : "Removed"; }); }
-export async function removeStrayAction(_: State, f: FormData): Promise<State> { const u = await requireUser(); return attempt(async () => { await mail.removeStray(await db(), u, id(f, "id") ?? 0); return "Payment removed"; }); }
-export async function addPersonAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await auth.addPerson(await db(), u, text(f, "role"), text(f, "name"), text(f, "email"), text(f, "password")); return "Added. Give them their sign-in and password."; }); }
+export async function heldAction(f: FormData): Promise<State> { const u = await writer(), real = text(f, "real") === "1"; return attempt(async () => { await mail.answerHeld(await db(), u, id(f, "id") ?? 0, real); return real ? "Payment added" : "Removed"; }); }
+export async function removeStrayAction(_: State, f: FormData): Promise<State> { const u = await writer(); return attempt(async () => { await mail.removeStray(await db(), u, id(f, "id") ?? 0); return "Payment removed"; }); }
+export async function addPersonAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => { await auth.addPerson(await db(), u, text(f, "role"), text(f, "name"), text(f, "email"), text(f, "password")); return "Added. Give them their sign-in and password."; }); }
 export async function resetForAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await auth.resetFor(await db(), u, id(f, "id") ?? 0, text(f, "password")); return "New password set. Give it to them."; }); }
-export async function siteActiveAction(f: FormData) { const u = await requireUser(); await svc.setSiteActive(await db(), u, Number(f.get("id")), f.get("active") === "1"); revalidatePath("/", "layout"); }
+export async function siteActiveAction(f: FormData) { const u = await writer(); await svc.setSiteActive(await db(), u, Number(f.get("id")), f.get("active") === "1"); revalidatePath("/", "layout"); }
 export async function userActiveAction(f: FormData) { const u = await requireUser(); await auth.setUserActive(await db(), u, Number(f.get("id")), f.get("active") === "1"); revalidatePath("/setup"); }
-export async function undoImportAction(_: State, f: FormData) { const u = await requireUser(); return attempt(async () => { await svc.undoImport(await db(), u, Number(f.get("id"))); return "Upload removed"; }); }
+export async function undoImportAction(_: State, f: FormData) { const u = await writer(); return attempt(async () => { await svc.undoImport(await db(), u, Number(f.get("id"))); return "Upload removed"; }); }
 
 export type UploadState = { error?: string; ok?: string; preview?: string[][] } | null;
 export async function uploadAction(f: FormData): Promise<UploadState> {
-  const u = await requireUser(), file = f.get("file");
+  const u = await writer(), file = f.get("file");
   if (!(file instanceof File) || !file.size) return { error: "Choose a statement file." };
   svc.office(u);
   if (file.size > 4e6) return { error: "That file is too large. Upload a shorter period." };
@@ -196,7 +203,7 @@ export async function uploadAction(f: FormData): Promise<UploadState> {
 }
 
 export async function explainAction(id: number, parts: { category: string; siteId: number | null; personId?: number | null; billId?: number | null; payee?: string | null; item?: string; qty?: string | number | null; unit?: string; amount: string | number }[], note: string): Promise<State> {
-  const u = await requireUser();
+  const u = await writer();
   return attempt(async () => {
     if (!Array.isArray(parts)) throw new svc.UserError("Choose what this payment was for.");
     // Strings are rupees typed by the user; numbers are exact paise.
@@ -204,4 +211,53 @@ export async function explainAction(id: number, parts: { category: string; siteI
     await svc.explain(await db(), u, Number(id), splits, String(note ?? ""));
   });
 }
-export async function flagAction(id: number, flagged: boolean): Promise<State> { const u = await requireUser(); return attempt(async () => svc.setFlag(await db(), u, Number(id), !!flagged)); }
+export async function flagAction(id: number, flagged: boolean): Promise<State> { const u = await writer(); return attempt(async () => svc.setFlag(await db(), u, Number(id), !!flagged)); }
+
+export async function accessAction(_:State,f:FormData) {
+  const u=await writer();
+  return attempt(async()=>svc.setAccess(await db(),u,Number(f.get("person")),f.get("scope")==="all"?null:f.getAll("allowed").map(Number)));
+}
+export async function linkAction(_:State,f:FormData) {
+  const u=await writer();
+  return attempt(async()=>cash.linkPayment(await db(),u,text(f,"source"),Number(f.get("payment")),Number(f.get("bill"))));
+}
+export async function budgetAction(_:State,f:FormData){
+  const u=await writer();
+  return attempt(async()=> (await import("@/lib/register")).budget(await db(),u,Number(f.get("site")),text(f,"item"),Number(f.get("qty")),text(f,"unit"),amountOf(f,"amount")));
+}
+export async function taxAction(_:State,f:FormData){
+  const u=await writer();
+  return attempt(async()=>{
+    svc.office(u);
+    const tax=parsePaise(text(f,"gst")),code=text(f,"taxCode").trim();
+    if(tax===null||tax<0||(code&&!/^\d{4,8}$/.test(code))) throw new svc.UserError("Check GST and HSN or SAC.");
+    const d=await db();
+    const [r]=await d.q("update bill set gst=$3,tax_code=$4,interstate=$5 where firm_id=$1 and id=$2 and not closed and amount>$3 returning party",[u.firmId,Number(f.get("bill")),tax,code,text(f,"taxMode")==="inter"]);
+    if(!r) throw new svc.UserError("Check the bill and its total.");
+    await svc.log(d.q,u,"Updated GST",r.party+" "+inr(tax));
+  });
+}
+
+async function writer(){
+  const u=await requireUser();
+  if(!await canWrite(await db(),u.firmId)) redirect("/plan");
+  return u;
+}
+export async function checkoutAction(_:State,f:FormData):Promise<State>{
+  const u=await requireUser();
+  let url:string;
+  try { url=await checkout(await db(),u,Number(f.get("months"))); }
+  catch(e){if(e instanceof svc.UserError) return {error:e.message}; throw e;}
+  redirect(url);
+}
+export async function importBillsAction(_:State,f:FormData){
+  const u=await writer();
+  return attempt(async()=>{
+    svc.office(u);
+    const file=f.get("file");
+    if(!(file instanceof File)||!file.size||file.size>4000000) throw new svc.UserError("Choose a CSV or Excel file up to 4 MB.");
+    const {importBills}=await import("@/lib/bill-import");
+    const n=await importBills(await db(),u,new Uint8Array(await file.arrayBuffer()));
+    return n+" bills imported";
+  });
+}

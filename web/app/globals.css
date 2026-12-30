@@ -80,3 +80,5 @@ body::before { content:""; position:fixed; inset:0 0 auto; z-index:1; height:env
   .sheet { inset:0; margin:auto; width:var(--w-sheet); height:fit-content; max-height:88dvh; border-radius:var(--r-3); box-shadow:var(--shadow-2) } .sheet[open] { animation-name:pop } .sheet.leaving { animation-name:pop }
   .door { grid-template-columns:1fr 1fr } .door aside { display:grid; align-content:center; gap:var(--s-8); padding:var(--s-16); background:var(--surface) } .door aside p { font:var(--text-5); font-weight:var(--bold); letter-spacing:var(--tight) } .door aside svg { width:100%; max-width:var(--w-sheet); fill:none; stroke:var(--ink); stroke-width:2; stroke-linejoin:round } .door aside .dim { stroke:var(--primary); stroke-width:1.5 } .door main { align-self:center }
 }
+@media print { .btn { display:none } .section { break-inside:avoid } }
+.standalone { max-width:var(--w-read); margin:0 auto; padding:var(--s-6) var(--s-5) }
