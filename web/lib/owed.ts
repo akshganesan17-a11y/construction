@@ -2,6 +2,7 @@ import type { Db } from "./db";
 import { DETAILS } from "./categories";
 import { bills } from "./cash";
 import { inr } from "./money";
+import { EARNED } from "./wages";
 import { log, office, UserError, type Actor } from "./service";
 
 /** One person or company at one site. `left` below zero means paid more than agreed. */
@@ -22,7 +23,7 @@ export async function owed(d: Db, a: Actor): Promise<Owed[]> {
       union all select c.payee_id, c.site_id, c.amount, to_char(c.entry_date,'YYYY-MM-DD'), case c.status when 'ok' then 'cash' else 'waiting' end, c.id from cash_entry c where c.firm_id=$1 and c.payee_id is not null and c.site_id is not null and c.kind='spent' and c.status in ('ok','pending')
       order by date desc, id desc`, [a.firmId]),
     d.q("select payee_id, site_id, amount, paid_before from agreement where firm_id=$1", [a.firmId]),
-    d.q("select payee_id, site_id, to_char(min(work_date),'YYYY-MM-DD') as since, sum(count) as days, coalesce(sum(round(count*rate)),0) as earned, count(*) filter (where rate is null)::int as blank from work_day where firm_id=$1 group by payee_id, site_id", [a.firmId]),
+    d.q(`select payee_id, site_id, to_char(min(work_date),'YYYY-MM-DD') as since, sum(count) as days, coalesce(sum(${EARNED}),0) as earned, count(*) filter (where rate is null)::int as blank from work_day where firm_id=$1 group by payee_id, site_id`, [a.firmId]),
     bills(d, a), d.q("select id, name from site where firm_id=$1 order by name", [a.firmId])]);
   const all = new Map(names.map((n) => [Number(n.id), { n, at: new Map<number, SiteOwed>(), last: [] as Owed["last"] }])), title = new Map(sites.map((s) => [Number(s.id), s.name as string]));
   const spot = (payee: number, siteId: number) => {

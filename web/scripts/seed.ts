@@ -5,6 +5,7 @@ import { addPerson, createFirm } from "../lib/auth";
 import { parseStatement, readGrid } from "../lib/statement";
 import { owed, setAgreement } from "../lib/owed";
 import { daysAgo, markWork } from "../lib/wages";
+import { addStage, usualStages } from "../lib/stages";
 import * as s from "../lib/service";
 import * as c from "../lib/cash";
 import { newMailCode } from "../lib/mail";
@@ -30,7 +31,7 @@ await spent("2026-12-06", 650000, "labour", "Tambaram flats", "Two masons, two h
 await spent("2026-12-08", 85000, "site_other", "Tambaram flats", "Auto for tiles", 3);
 await c.addCash(d, sup, { kind: "request", date: "2026-12-09", amount: 1500000, note: "Next week wages", key: "seed-key-4" });
 const bill = { kind: "payable", category: "material", billNo: "", note: "", due: "" };
-await c.addBill(d, a, { ...bill, party: "Sri Balaji Steels", siteId: site["Velachery villa"], billNo: "SB-118", date: "2026-11-28", due: "2026-12-12", amount: 5640000 });
+await c.addBill(d, a, { ...bill, party: "Sri Balaji Steels", siteId: site["Velachery villa"], billNo: "SB-118", date: "2026-11-28", due: "2026-12-12", amount: 5640000, gstRate: "18" });
 await c.addBill(d, a, { ...bill, kind: "receivable", party: "Lakshmi Homes", siteId: site["Velachery villa"], date: "2026-12-01", due: "2026-12-20", amount: 40000000 });
 const kumar = (await owed(d, a)).find((p) => p.name === "Kumar Electricals")!;
 await setAgreement(d, a, kumar.id, site["Anna Nagar office"], 30000000, 10000000);
@@ -38,6 +39,7 @@ for (const day of [4, 3, 2, 1]) await markWork(d, a, daysAgo(day), site["Tambara
 await c.addCash(d, a, { kind: "spent", date: daysAgo(2), amount: 100000, category: "labour", siteId: site["Tambaram flats"], payee: "Selvam", note: "Advance", key: "seed-key-5" });
 await c.setSiteMoney(d, a, site["Velachery villa"], { contract: 120000000, budget: 95000000, toFinish: 78000000 });
 await c.setSiteMoney(d, a, site["Tambaram flats"], { contract: null, budget: 3000000, toFinish: null });
+await usualStages(d, a, site["Velachery villa"]); await addStage(d, a, site["Velachery villa"], "extra", "One more bathroom", 6500000);
 mkdirSync(".data", { recursive: true });
 writeFileSync(".data/demo-mail-code", await newMailCode(d, a), { mode: 0o600 }); // used by `npm run demo-mail`
 console.log(`Ready. Owner: ${email} / ${password}   Supervisor: 9000000001 / ${password}`);

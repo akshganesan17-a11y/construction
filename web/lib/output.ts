@@ -2,7 +2,9 @@ import * as XLSX from "@e965/xlsx";
 import { category } from "./categories";
 import { inr } from "./money";
 import type { Report, Txn } from "./service";
-import type { Work } from "./wages";
+import { earned, type Work } from "./wages";
+import type { Owed, Wage } from "./owed";
+import type { Gst } from "./gst";
 import type { Bill, Cash } from "./cash";
 
 export const day = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -17,6 +19,28 @@ export function reportText(firm: string, r: Report): string {
     ...(r.cashPending ? ["", `${r.cashPending} cash expenses still to check`] : []),
     "", "Unpaid bills are not included, so this is not profit.",
   ].join("\n");
+}
+
+/** What to pay everyone today, to send to whoever hands out the money. */
+export function payoutText(firm: string, date: string, list: Owed[]) {
+  const due = list.filter((p) => (p.wage?.left ?? 0) > 0);
+  return [`*${firm}*`, `Wages to pay, ${day(date)}`, "", ...due.map((p) => `${p.name}: ${inr(p.wage!.left)}`), "", `*Total: ${inr(due.reduce((t, p) => t + p.wage!.left, 0))}*`, "Advances already taken off."].join("\n");
+}
+const people = (w: Work) => `${w.count === 0.5 ? "half day" : w.count === 1 ? "full day" : `${w.count} people`}${w.ot ? ` + ${w.ot}h overtime` : ""}`;
+/** One worker's own account. `days` is latest first, and may be shorter than everything they worked. */
+export function slipText(firm: string, name: string, w: Wage, days: Work[]) {
+  return [`*${firm}*`, name, "", ...days.slice(0, 14).reverse().map((x) => `${day(x.date)}, ${x.site}${x.item && `, ${x.item}`}: ${people(x)}${x.rate === null ? "" : `, ${inr(earned(x))}`}`), "",
+    `Earned since ${day(w.since)}: ${inr(w.earned)}`, ...(w.before ? [`Earlier advance: -${inr(w.before)}`] : []), `Paid: -${inr(w.paid)}`, `*${w.left < 0 ? "Advance with you" : "Left to pay"}: ${inr(Math.abs(w.left))}*`].join("\n");
+}
+export function owedText(firm: string, p: Owed) {
+  return [`*${firm}*`, `Account of ${p.name}`, ...p.sites.filter((s) => s.agreed !== null || s.bills > 0 || s.bank + s.cash > 0).flatMap((s) => ["", `*${s.site}*`, ...(s.agreed !== null ? [`Agreed: ${inr(s.agreed)}`] : []), ...(s.agreed !== null && s.earned ? [`Extra daily work: ${inr(s.earned)}`] : []),
+    `Paid: ${inr(s.before + s.bank + s.cash)}`, ...(s.agreed !== null || s.bills > 0 ? [`${s.left < 0 ? "Paid over" : "Left to pay"}: ${inr(Math.abs(s.left))}`] : [])]), ...(p.wage ? ["", `Daily wages: ${p.wage.left < 0 ? `${inr(-p.wage.left)} advance` : `${inr(p.wage.left)} left to pay`}`] : []), "", `*Total left to pay: ${inr(p.left)}*`].join("\n");
+}
+export const askText = (firm: string, client: string, site: string, what: string, left: number, due: string | null) => [`Dear ${client},`, "", `For ${site}, this payment is due: ${what}.`, `*Amount: ${inr(left)}*`, ...(due ? [`Please pay by ${day(due)}.`] : []), "", "Thank you,", firm].join("\n");
+export const monthName = (m: string) => new Date(m + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+export function gstText(firm: string, g: Gst) {
+  const side = (title: string, l: Gst["inRates"]) => (l.length ? ["", `*${title}*`, ...l.map((x) => `${x.rate === null ? "Mixed rates" : `${x.rate}%`}: value ${inr(x.value)}, GST ${inr(x.gst)}`)] : []);
+  return [`*${firm}*`, `GST for ${monthName(g.month)}`, "", `On sales (output): ${inr(g.output)}`, `On purchases (input): ${inr(g.input)}`, `*${g.net < 0 ? "Credit" : "To pay"}: ${inr(Math.abs(g.net))}*`, ...side("Sales", g.outRates), ...side("Purchases", g.inRates), "", "From the bills entered in Site Money. Please check before filing."].join("\n");
 }
 
 export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bills: Bill[], work: Work[] = []): Uint8Array {
@@ -45,9 +69,9 @@ export function workbook(firm: string, r: Report, txns: Txn[], cash: Cash[], bil
     ...cash.filter((c) => c.kind !== "request" && c.status !== "cancelled").reverse().map((c) => [c.date, c.person, { given: "Cash given", returned: "Cash returned", spent: "Spent", request: "" }[c.kind], c.category ? category(c.category)!.label : "", c.payee ?? "", c.site ?? "", rs(c.amount), { ok: "Accepted", pending: "To check", rejected: "Sent back", cancelled: "" }[c.status], c.note]),
   ], [12, 20, 14, 20, 24, 20, 13, 12, 34]);
   add("Bills", [
-    ["Bill date", "Due", "Type", "Party", "Bill no.", "Site", "Category", "Amount", "Still due", "Status"],
-    ...bills.map((b) => [b.date, b.due ?? "", b.kind === "payable" ? "To pay" : "From client", b.party, b.billNo, b.site, category(b.category)!.label, rs(b.amount), rs(b.left), b.closed ? "Closed" : b.left ? "Open" : "Settled"]),
-  ], [12, 12, 12, 26, 14, 20, 18, 13, 13, 10]);
-  add("Wages", [["Date", "Worker", "Type", "Site", "People or days", "Daily rate", "Earned", "Marked by"], ...work.map((w) => [w.date, w.name, w.item, w.site, w.count, w.rate === null ? null : rs(w.rate), w.rate === null ? null : rs(Math.round(w.count * w.rate)), w.by])], [12, 24, 16, 20, 15, 12, 13, 18]);
+    ["Bill date", "Due", "Type", "Party", "Bill no.", "Site", "Category", "Amount", "Still due", "Status", "GST rate", "GST", "Amount before GST", "GSTIN", "HSN or SAC"],
+    ...bills.map((b) => [b.date, b.due ?? "", b.kind === "payable" ? "To pay" : "From client", b.party, b.billNo, b.site, category(b.category)!.label, rs(b.amount), rs(b.left), b.paidAlready ? "Paid before entry" : b.closed ? "Closed" : b.left ? "Open" : "Settled", b.gst ? (b.gstRate === null ? "Mixed" : `${b.gstRate}%`) : "", b.gst ? rs(b.gst) : null, b.gst ? rs(b.amount - b.gst) : null, b.gstin, b.hsn]),
+  ], [12, 12, 12, 26, 14, 20, 18, 13, 13, 16, 9, 12, 18, 18, 12]);
+  add("Wages", [["Date", "Worker", "Type", "Site", "People or days", "Overtime hours", "Daily rate", "Earned", "Marked by"], ...work.map((w) => [w.date, w.name, w.item, w.site, w.count, w.ot || null, w.rate === null ? null : rs(w.rate), w.rate === null ? null : rs(earned(w)), w.by])], [12, 24, 16, 20, 15, 15, 12, 13, 18]);
   return new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
 }

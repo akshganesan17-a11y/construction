@@ -130,10 +130,22 @@ const V9 = `
 alter table mail_in drop constraint mail_in_status_check;
 alter table mail_in add constraint mail_in_status_check check (status in ('added','known','no_account','unread','check'));
 `;
+const V10 = `
+alter table site add column client text not null default '';
+create table stage (
+  id bigint generated always as identity primary key, firm_id bigint not null references firm, site_id bigint not null, kind text not null check (kind in ('stage','extra')),
+  name text not null, amount bigint not null check (amount > 0), bill_id bigint, created_at timestamptz not null default now(),
+  foreign key (firm_id, site_id) references site (firm_id, id), foreign key (firm_id, bill_id) references bill (firm_id, id));
+create index stage_i on stage (firm_id, site_id);
+alter table bill add column gst_rate numeric(4,2) check (gst_rate between 0 and 100), add column gst bigint not null default 0 check (gst >= 0 and gst < amount), add column gstin text not null default '', add column hsn text not null default '',
+  add column paid_already boolean not null default false;
+alter table work_day add column ot_hours numeric(6,1) not null default 0 check (ot_hours >= 0), add column ot_times numeric(3,2) not null default 1 check (ot_times > 0);
+alter table firm add column ot_times numeric(3,2) not null default 1 check (ot_times > 0);
+`;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK];

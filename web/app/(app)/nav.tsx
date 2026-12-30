@@ -6,7 +6,7 @@ import { Icon, type IconName } from "../ui/icons";
 import { Sheet } from "../ui/sheet";
 type Item = [string, string, IconName];
 const MAIN: Item[] = [["/", "Home", "home"], ["/explain", "Payments", "payments"], ["/cash", "Cash", "cash"], ["/bills", "Bills", "bills"], ["/sites", "Sites", "sites"]];
-const MORE: Item[] = [["/wages", "Wages", "calendar"], ["/owed", "Who you pay", "people"], ["/report", "Report", "report"], ["/upload", "Upload statement", "upload"], ["/emails", "Bank emails", "mail"], ["/history", "History", "history"], ["/setup", "Setup", "setup"]];
+const MORE: Item[] = [["/wages", "Wages", "calendar"], ["/owed", "Who you pay", "people"], ["/report", "Report", "report"], ["/gst", "GST", "bills"], ["/upload", "Upload statement", "upload"], ["/emails", "Bank emails", "mail"], ["/history", "History", "history"], ["/setup", "Setup", "setup"]];
 const ME: Item = ["/account", "My account", "user"];
 type Counts = { open: number; cash: number };
 const Links = ({ items, open = 0, cash = 0 }: { items: Item[] } & Partial<Counts>) => {
