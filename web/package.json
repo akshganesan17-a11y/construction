@@ -11,7 +11,9 @@
     "seed": "tsx scripts/seed.ts",
     "check-ai": "tsx scripts/check-ai.ts",
     "mail": "tsx scripts/mail.ts",
-    "demo-mail": "tsx scripts/demo-mail.ts"
+    "demo-mail": "tsx scripts/demo-mail.ts",
+    "scale": "tsx scripts/scale.ts",
+    "backup": "bash scripts/backup.sh"
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",

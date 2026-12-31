@@ -1,3 +1,4 @@
+import { catalogue } from "@/lib/catalogue";
 import { requireOffice } from "@/lib/session";
 import { db } from "@/lib/db";
 import { materials, taxes, period } from "@/lib/register";
@@ -228,7 +229,7 @@ export default async function Register({ searchParams }: { searchParams: Promise
                 <input name="item" list="items" required maxLength={60} />
               </Field>
               <datalist id="items">
-                {[...new Set([...DETAILS.material.items, ...all.map((r) => r.item)])].map((i) => (
+                {[...new Set([...DETAILS.material.items, ...catalogue.map(c=>c[0]), ...all.map((r) => r.item)])].map((i) => (
                   <option key={i}>{i}</option>
                 ))}
               </datalist>

@@ -9,7 +9,6 @@ import { Actions, Empty, Facts, Field, Notice, PageHead, Row, Rows, Section, typ
 import { Form } from "../../ui/form";
 import { SheetButton, SheetRow } from "../../ui/sheet";
 import { join, nice, shortDay } from "../../ui/text";
-import { Fresh } from "../fresh";
 const PILL: Record<string, [string, Tone]> = { added: ["Added", "success"], known: ["Already here", "info"], no_account: ["Add account", "warning"], unread: ["Not read", "warning"], check: ["Check", "warning"] };
 const since = (s: number) => (s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} minutes ago` : s < 129600 ? `${Math.round(s / 3600)} hours ago` : `${Math.round(s / 86400)} days ago`);
 export default async function Emails() {
@@ -24,7 +23,7 @@ export default async function Emails() {
   const Texts = <SheetButton variant="text" label="Connect bank SMS" title="Connect bank SMS" sub="Your iPhone passes each bank message to this app."><Notice tone="info">In the Shortcuts app, make an automation for messages that contain “Rs”. It sends the message to the address below with your private code. The steps are in SMS.md.</Notice>
     <Field label="Address to send to"><input readOnly value={address} /></Field>{here && <p className="quiet">The phone and this laptop must be on the same Wi-Fi.</p>}<p className="quiet">Use the same code as for bank emails. If you no longer have it, make a new one and change it in both places.</p></SheetButton>;
   const Paste = <SheetButton label="Paste an email" title="Paste an email" sub="To try your bank’s wording, or add one that was missed."><Form action={pasteMailAction} button="Read email" busy="Reading…"><Field label="Email text" hint="Copy the whole email from your bank."><textarea name="text" rows={8} maxLength={20000} required /></Field></Form></SheetButton>;
-  return <div className="narrow"><Fresh /><PageHead title="Bank emails">Payments arrive by themselves when your bank emails or texts you. Your statement checks them later.</PageHead>
+  return <div className="narrow"><PageHead title="Bank emails">Payments arrive by themselves when your bank emails or texts you. Your statement checks them later.</PageHead>
     {!link ? <Actions>{owner ? <Connect /> : <Notice tone="info">Ask the owner to connect bank emails.</Notice>}{Paste}{owner && Texts}</Actions>
       : <><Notice tone={quiet ? "warning" : link.last ? "success" : "info"}>{link.last ? `Connected. The helper last sent something ${since(link.ago!)}.${quiet ? " Check that it is still running." : ""}` : "Code made. Waiting for the first email."}</Notice><Actions>{Paste}{owner && Texts}{owner && <Connect again />}{owner && <SheetButton variant="text" label="Disconnect" title="Disconnect bank emails?" sub="New payments stop coming in. Everything already here stays."><Form action={stopMailAction} variant="danger" button="Disconnect" busy="Disconnecting…" /></SheetButton>}</Actions></>}
     {link && <Rows><Row href="/account" title="Get asked on your phone" meta="A notification soon after each payment" /></Rows>}

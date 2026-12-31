@@ -1,4 +1,5 @@
 "use server";
+import {invite,revokeInvite,joinTeam} from "@/lib/invites";
 import { checkout,canWrite } from "@/lib/billing";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -80,7 +81,7 @@ async function photoOf(u: svc.Actor, f: FormData) {
 export async function cashAction(f: FormData): Promise<State> {
   const u = await writer(), kind = text(f, "kind") as cash.CashInput["kind"];
   return attempt(async () => {
-    if(text(f,"sender") && (u.role!=="supervisor" || text(f,"sender")!==u.firmId+":"+u.id)) throw new svc.UserError("Sign in to the account that saved this expense.");
+    if(text(f,"sender") && text(f,"sender")!==u.firmId+":"+u.id) throw new svc.UserError("Sign in to the account that saved this expense.");
     await cash.addCash(await db(), u, { kind, personId: id(f, "person") ?? undefined, date: text(f, "date"), amount: amountOf(f, "amount"), category: text(f, "category"), siteId: id(f, "site"), billId: id(f, "bill"), payee: text(f, "payee").slice(0, 200),
       note: text(f, "note"), key: text(f, "key"), photoId: await photoOf(u, f) });
     return kind === "request" ? "Request sent" : "Saved";
@@ -260,4 +261,26 @@ export async function importBillsAction(_:State,f:FormData){
     const n=await importBills(await db(),u,new Uint8Array(await file.arrayBuffer()));
     return n+" bills imported";
   });
+}
+
+export async function syncAttendance(f:FormData):Promise<State>{
+  const u=await writer();
+  return attempt(async()=>{
+    if(text(f,"sender")!==u.firmId+":"+u.id || !text(f,"key")) throw new svc.UserError("Sign in with the original account.");
+    await markWork(await db(),u,text(f,"date"),Number(f.get("site")),[{name:text(f,"person"),item:text(f,"trade"),count:Number(f.get("count"))}],text(f,"key"));
+  });
+}
+
+export async function inviteAction(f:FormData){
+  const user=await writer();
+  return attempt(async()=>JSON.stringify(await invite(await db(),user,text(f,"name"),text(f,"mobile"),Number(f.get("site")))));
+}
+export async function revokeInviteAction(_:State,f:FormData){
+  const u=await requireUser();
+  return attempt(async()=>revokeInvite(await db(),u,text(f,"phone")));
+}
+export async function joinAction(_:State,f:FormData){
+  const result=await attemptQuiet(async()=>{await joinTeam(await db(),text(f,"token"),text(f,"mobile"),text(f,"password"));});
+  if(result?.error)return result;
+  redirect("/login");
 }

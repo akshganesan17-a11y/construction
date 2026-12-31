@@ -121,7 +121,7 @@ export type Txn = {
   emailed: boolean; stray: boolean;
 };
 
-export type Filter = { search?:string; category?:string; status?: "open" | "done"; from?: string; to?: string; siteId?: number; limit?: number };
+export type Filter = { offset?:number; search?:string; category?:string; status?: "open" | "done"; from?: string; to?: string; siteId?: number; limit?: number };
 
 /** The owner's personal payments: others see that money left, but not who it went to. */
 function guard(t: Txn, a: Actor): Txn {
@@ -134,7 +134,7 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
   const rows = await d.q(
     `select t.id, to_char(t.txn_date,'YYYY-MM-DD') as date, t.amount, t.description, t.ref, t.party, b.name as account, t.status, t.flagged, t.note,
        coalesce((select json_agg(json_build_object('category', l.category, 'siteId', l.site_id, 'site', s.name, 'amount', l.amount, 'personId', l.person_id, 'person', p.name, 'billId', l.bill_id, 'payee', pe.name, 'item', l.item, 'qty', l.qty, 'unit', l.unit) order by l.id)
-         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id left join payee pe on pe.id=l.payee_id where l.txn_id=t.id), '[]') as splits,
+         from allocation l left join site s on s.id=l.site_id left join app_user p on p.id=l.person_id left join payee pe on pe.id=l.payee_id where l.firm_id=t.firm_id and l.txn_id=t.id), '[]') as splits,
        case when t.status='open' and r.category is not null and (r.site_id is null or rs.active) and (r.person_id is null or rp.active)
          then json_build_object('category', r.category, 'siteId', r.site_id, 'site', rs.name, 'personId', r.person_id, 'person', rp.name, 'payee', rc.name, 'item', r.item, 'unit', r.unit, 'times', r.times) end as suggestion,
        (select to_char(max(w.txn_date),'YYYY-MM-DD') from bank_txn w where w.firm_id=t.firm_id and w.id<>t.id and t.amount<0 and w.amount=t.amount
@@ -144,13 +144,13 @@ export async function transactions(d: Db, a: Actor, f: Filter = {}): Promise<Txn
      left join vendor_rule r on r.firm_id=t.firm_id and r.party_key=t.party_key and t.party_key<>'' and r.direction = case when t.amount<0 then 'out' else 'in' end
      left join site rs on rs.id=r.site_id left join app_user rp on rp.id=r.person_id left join payee rc on rc.id=r.payee_id
      where t.firm_id=$1 and ($2::text is null or t.status=$2) and ($3::date is null or t.txn_date>=$3) and ($4::date is null or t.txn_date<=$4)
-       and ($5::bigint is null or exists (select 1 from allocation l where l.txn_id=t.id and l.site_id=$5))
-       and ($7::text is null or exists(select 1 from allocation l where l.txn_id=t.id and l.category=$7))
-       and ($8::text is null or (($9::boolean or not exists(select 1 from allocation l where l.txn_id=t.id and l.category='personal'))
+       and ($5::bigint is null or exists (select 1 from allocation l where l.firm_id=t.firm_id and l.txn_id=t.id and l.site_id=$5))
+       and ($7::text is null or exists(select 1 from allocation l where l.firm_id=t.firm_id and l.txn_id=t.id and l.category=$7))
+       and ($8::text is null or (($9::boolean or not exists(select 1 from allocation l where l.firm_id=t.firm_id and l.txn_id=t.id and l.category='personal'))
          and (strpos(lower(concat_ws(' ',t.party,t.description,t.ref,t.note)),lower($8))>0 or exists(
-           select 1 from allocation l left join payee pe on l.payee_id=pe.id where l.txn_id=t.id and strpos(lower(concat_ws(' ',pe.name,l.item)),lower($8))>0))))
-     order by t.txn_date desc, t.account_id, t.seq desc limit $6`,
-    [a.firmId, f.status ?? null, f.from ?? null, f.to ?? null, f.siteId ?? null, f.limit ?? 200, f.category||null, typeof f.search==="string"?f.search.trim().slice(0,100)||null:null, a.role==="owner"]);
+           select 1 from allocation l left join payee pe on l.payee_id=pe.id where l.firm_id=t.firm_id and l.txn_id=t.id and strpos(lower(concat_ws(' ',pe.name,l.item)),lower($8))>0))))
+     order by t.txn_date desc, t.account_id, t.seq desc,t.id desc limit $6 offset $10`,
+    [a.firmId, f.status ?? null, f.from ?? null, f.to ?? null, f.siteId ?? null, f.limit ?? 200, f.category||null, typeof f.search==="string"?f.search.trim().slice(0,100)||null:null, a.role==="owner", f.offset??0]);
   return rows.map((r) => guard({ ...r, id: Number(r.id), amount: Number(r.amount), hidden: false } as Txn, a));
 }
 

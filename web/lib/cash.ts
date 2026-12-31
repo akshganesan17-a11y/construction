@@ -54,6 +54,8 @@ export async function addCash(d: Db, a: Actor, i: CashInput) {
     if (!own && (i.kind !== "spent" || person !== a.id)) await checkSupervisor(q, a, person);
     if (i.photoId && !(await q("select 1 from photo where firm_id=$1 and id=$2 and user_id=$3", [a.firmId, i.photoId, a.id])).length) throw new UserError("Photo not found.");
     const billId = !own && i.kind === "spent" ? i.billId ?? null : null;
+    // Serialise retries even when two server instances process the same form.
+    await q("select pg_advisory_xact_lock(hashtextextended($1,0))",[a.firmId+":"+i.key]);
     const old = await q("select id from cash_entry where firm_id=$1 and client_key=$2", [a.firmId, i.key]);
     if (old.length) return Number(old[0].id);
     if (billId) await checkBill(q, a, billId, cat!, siteId, i.amount);
@@ -125,12 +127,12 @@ export type Bill = {
   id: number; kind: "payable" | "receivable"; party: string; siteId: number; site: string; category: string; billNo: string; date: string; due: string | null;
   amount: number; left: number; note: string; closed: boolean; photoId: number | null; overdue: boolean; payeeId: number | null;
 };
-export async function bills(d: Db, a: Actor, openOnly = true): Promise<Bill[]> {
+export async function bills(d: Db, a: Actor, openOnly = true, month?:string): Promise<Bill[]> {
   office(a);
   const rows = await d.q(
     `select b.stage,b.item,b.qty,b.unit,b.gst,b.tax_code,b.interstate,b.id, b.kind, b.party, b.site_id, s.name as site, b.category, b.bill_no as "billNo", to_char(b.bill_date,'YYYY-MM-DD') as date, to_char(b.due_date,'YYYY-MM-DD') as due,
        b.amount, b.note, b.closed, b.photo_id, b.payee_id, ${SETTLED} as settled
-     from bill b join site s on s.id=b.site_id where b.firm_id=$1 order by coalesce(b.due_date, b.bill_date), b.id`, [a.firmId]);
+     from bill b join site s on s.id=b.site_id where b.firm_id=$1 and (not $2::boolean or not b.closed) and ($3::date is null or b.bill_date >= $3::date and b.bill_date < $3::date+interval '1 month') order by coalesce(b.due_date, b.bill_date), b.id`, [a.firmId,openOnly,month?month+"-01":null]);
   return rows.map((r) => {
     const amount = Number(r.amount), left = r.closed ? 0 : amount - Number(r.settled);
     return { stage:r.stage,item:r.item,qty:r.qty===null?null:Number(r.qty),unit:r.unit,gst:r.gst===null?null:Number(r.gst),taxCode:r.tax_code,interstate:r.interstate,id: Number(r.id), kind: r.kind, party: r.party, siteId: Number(r.site_id), site: r.site, category: r.category, billNo: r.billNo, date: r.date, due: r.due,
@@ -185,7 +187,7 @@ export type Position = {
   margin: number | null; missing: string[];
 };
 /** Everything known about each site to date. Cost = paid by bank + paid in cash + bills still unpaid. */
-export async function positions(d: Db, a: Actor): Promise<Position[]> {
+export async function positions(d: Db, a: Actor, openBills?: Promise<Bill[]>): Promise<Position[]> {
   office(a);
   const outs = COSTS.map((c) => c.key);
   const rows = await d.q(
@@ -196,7 +198,7 @@ export async function positions(d: Db, a: Actor): Promise<Position[]> {
        (select count(*)::int from cash_entry c where c.site_id=s.id and c.kind='spent' and c.status='pending') as waiting
      from site s where s.firm_id=$1 order by s.active desc, s.name`, [a.firmId, outs]);
   const [labour, matches] = await Promise.all([accruals(d,a), candidates(d,a)]);
-  const open = await bills(d, a), [{ n }] = await d.q("select count(*)::int as n from bank_txn where firm_id=$1 and status='open'", [a.firmId]);
+  const open = await (openBills ?? bills(d, a)), [{ n }] = await d.q("select count(*)::int as n from bank_txn where firm_id=$1 and status='open'", [a.firmId]);
   const fresh = new Date(Date.parse(today()) - 30 * 864e5).toISOString().slice(0, 10), num = (x: unknown) => (x === null ? null : Number(x));
   return rows.map((r) => {
     const id = Number(r.id), sum = (k: string) => open.filter((b) => b.siteId === id && b.kind === k).reduce((x, b) => x + b.left, 0);
@@ -221,13 +223,16 @@ export async function positions(d: Db, a: Actor): Promise<Position[]> {
 /** Payments already categorised without choosing the bill. Never silently pair equal amounts. */
 export async function candidates(d: Db, a: Actor) {
   office(a);
-  return (await d.q(`with payments as (
+  return (await d.q(`with due as materialized (
+    select b.id,b.firm_id,b.site_id,b.category,b.payee_id,b.bill_date,b.amount-(${SETTLED}) as remaining
+    from bill b where b.firm_id=$1 and not b.closed
+  ), payments as (
     select 'bank' as source, l.id, l.firm_id,l.site_id,l.category,l.amount,l.payee_id,t.txn_date as dt,t.party from allocation l join bank_txn t on t.id=l.txn_id where l.firm_id=$1 and l.bill_id is null
     union all select 'cash',c.id,c.firm_id,c.site_id,c.category,c.amount,c.payee_id,c.entry_date,c.note from cash_entry c where c.firm_id=$1 and c.bill_id is null and c.status='ok' and c.kind='spent')
     select p.source,p.id,b.id as bill,b.site_id,p.party,to_char(p.dt,'YYYY-MM-DD') as dt,p.amount
-    from payments p join bill b on b.firm_id=p.firm_id and b.site_id=p.site_id and b.category=p.category
-    where not b.closed and p.dt>=b.bill_date and (p.payee_id is null or p.payee_id=b.payee_id)
-    and p.amount=b.amount-(${SETTLED}) order by p.dt desc`,[a.firmId])).map(x=>({
+    from payments p join due b on b.firm_id=p.firm_id and b.site_id=p.site_id and b.category=p.category
+    where p.dt>=b.bill_date and (p.payee_id is null or p.payee_id=b.payee_id)
+    and p.amount=b.remaining order by p.dt desc`,[a.firmId])).map(x=>({
       source:String(x.source), id:Number(x.id), bill:Number(x.bill), site:Number(x.site_id), party:String(x.party), date:String(x.dt), amount:Number(x.amount)
     }));
 }
@@ -264,4 +269,11 @@ async function accruals(d:Db,a:Actor) {
     exists(select from agreement ag where ag.payee_id=e.payee_id and ag.site_id=e.site_id) as fixed
     from earned e join payee p on p.id=e.payee_id`,[a.firmId]);
   return rows;
+}
+
+export async function pendingTotals(d:Db,a:Actor) {
+  office(a);
+  const [r]=await d.q(`select count(*)::int total, count(*) filter(where kind='spent')::int expenses,coalesce(sum(amount) filter(where kind='spent'),0) spending
+    from cash_entry where firm_id=$1 and status='pending'`,[a.firmId]);
+  return {total:r.total, expenses:r.expenses, spending:Number(r.spending)};
 }

@@ -126,6 +126,39 @@ create table work_day (
   unique (payee_id, site_id, work_date, item), foreign key (firm_id, payee_id) references payee (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id), foreign key (firm_id, created_by) references app_user (firm_id, id));
 create index work_day_i on work_day (firm_id, work_date);
 `;
+const V13 = `
+create index bank_latest_id on bank_txn(firm_id,id desc);
+create table supervisor_invite (
+  token_hash text primary key, firm_id bigint not null, site_id bigint not null, owner_id bigint not null,
+  phone text not null, name text not null, expires_at timestamptz not null default now()+interval '24 hours',
+  unique(firm_id,phone), foreign key(firm_id,site_id) references site(firm_id,id),
+  foreign key(firm_id,owner_id) references app_user(firm_id,id));
+create index invite_expiry on supervisor_invite(expires_at);
+`;
+const V12 = `
+create table attendance_receipt (
+  firm_id bigint not null, user_id bigint not null, client_key text not null, saved_at timestamptz not null default now(),
+  primary key(firm_id,user_id,client_key),foreign key(firm_id,user_id) references app_user(firm_id,id));
+create index work_type on work_day(firm_id, lower(item));
+`;
+const V11 = `
+create index allocation_site_cost on allocation(site_id,category) include(amount);
+create index allocation_person on allocation(person_id) where person_id is not null;
+create index cash_site_cost on cash_entry(site_id,status) where kind='spent';
+create index cash_bill on cash_entry(bill_id) where bill_id is not null and status='ok';
+create index cash_recent on cash_entry(firm_id,entry_date desc,id desc);
+create index cash_pending on cash_entry(firm_id,entry_date desc,id desc) where status='pending';
+create index cash_person on cash_entry(person_id,kind,status);
+create index bill_period on bill(firm_id,bill_date);
+create index bill_identity on bill(firm_id,kind,lower(party),lower(bill_no)) where not closed;
+create index bank_open on bank_txn(firm_id,txn_date desc,account_id,seq desc) where status='open';
+create index bank_twin on bank_txn(firm_id,party_key,amount,txn_date);
+create index bank_import on bank_txn(account_id,txn_date) where import_id is not null;
+create index bank_list on bank_txn(firm_id,txn_date desc,account_id,seq desc);
+create index audit_recent on audit_log(firm_id,id desc);
+create index photo_usage on photo(user_id,created_at);
+create index session_user_id on session(user_id);
+`;
 const V10 = `
 alter table app_user add column allowed_sites bigint[];
 alter table firm add column trial_until timestamptz not null default (now() + interval '14 days'), add column paid_until timestamptz;
@@ -153,4 +186,4 @@ const LOCK = `do $$ declare t record; begin
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK, V11 + LOCK, V12 + LOCK, V13 + LOCK];

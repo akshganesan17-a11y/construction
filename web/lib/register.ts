@@ -58,7 +58,7 @@ export function period(month?: string) {
   return month && /^20\d\d-(0[1-9]|1[0-2])$/.test(month) ? month : today().slice(0, 7);
 }
 export async function taxes(d: Db, a: Actor, month: string) {
-  return (await bills(d, a, false))
+  return (await bills(d, a, false,period(month)))
     .filter((b) => !b.closed && b.date.startsWith(period(month)))
     .map((b) => {
       const tax = b.gst ?? 0,

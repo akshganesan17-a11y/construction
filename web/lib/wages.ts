@@ -18,7 +18,7 @@ export async function work(d: Db, a: Actor, from = firstDay(a), to = today()): P
 const goodRate = (n: number) => { if (!Number.isSafeInteger(n) || n <= 0 || n > 1e8) throw new UserError("Check the daily rate."); return n; };
 export type Line = { name: string; item: string; count: number; rate?: number | null };
 /** Marking the same day again corrects it, so nobody is counted twice. A count of 0 removes the day. */
-export async function markWork(d: Db, a: Actor, date: string, siteId: number, lines: Line[]) {
+export async function markWork(d: Db, a: Actor, date: string, siteId: number, lines: Line[], offlineKey?:string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || date > today()) throw new UserError("Choose a day that is not in the future.");
   if (date < firstDay(a)) throw new UserError(a.role === "supervisor" ? "You can mark the last 7 days. Ask the owner to change older ones." : "Choose a day in the last 60 days.");
   if (!lines.length || lines.length > 100) throw new UserError("Mark at least one worker.");
@@ -26,14 +26,20 @@ export async function markWork(d: Db, a: Actor, date: string, siteId: number, li
     await checkAccess(q,a,siteId);
     const [site] = await q("select name from site where firm_id=$1 and id=$2 and active", [a.firmId, siteId]);
     if (!site) throw new UserError("Choose a site.");
+    if(offlineKey){
+      if(!/^[\w-]{8,64}$/.test(offlineKey)||lines.length!==1||lines[0].count<=0) throw new UserError("Check the offline attendance.");
+      const saved=await q("insert into attendance_receipt(firm_id,user_id,client_key) values($1,$2,$3) on conflict do nothing returning user_id",[a.firmId,a.id,offlineKey]);
+      if(!saved.length) return;
+    }
     for (const l of lines) {
       if (!Number.isFinite(l.count) || l.count < 0 || l.count > 200 || l.count * 2 % 1) throw new UserError(`Check the number for ${l.name}. Use full or half days, such as 1, 0.5 or 3.`);
       const { id } = await savePayee(q, a, "labour", l.name), typed = l.item.trim().replace(/\s+/g, " ").slice(0, 60);
       const item = (await q("select item from work_day where firm_id=$1 and lower(item)=lower($2) limit 1", [a.firmId, typed]))[0]?.item ?? DETAILS.labour.items.find((i) => i.toLowerCase() === typed.toLowerCase()) ?? typed;
       if (!l.count) { await q("delete from work_day where payee_id=$1 and site_id=$2 and work_date=$3 and item=$4", [id, siteId, date, item]); continue; }
       if (a.role !== "supervisor" && l.rate != null) await q("insert into day_rate (firm_id, payee_id, item, rate) values ($1,$2,$3,$4) on conflict (payee_id, item) do update set rate=excluded.rate", [a.firmId, id, item, goodRate(l.rate)]);
-      await q(`insert into work_day (firm_id, payee_id, site_id, work_date, item, count, rate, created_by) values ($1,$2,$3,$4,$5,$6,(select rate from day_rate where payee_id=$2 and item=$5),$7)
-        on conflict (payee_id, site_id, work_date, item) do update set count=excluded.count, rate=coalesce(work_day.rate, excluded.rate), created_by=excluded.created_by`, [a.firmId, id, siteId, date, item, l.count, a.id]);
+      const changed=await q(`insert into work_day (firm_id, payee_id, site_id, work_date, item, count, rate, created_by) values ($1,$2,$3,$4,$5,$6,(select rate from day_rate where payee_id=$2 and item=$5),$7)
+        on conflict (payee_id, site_id, work_date, item) do ${offlineKey?"nothing":"update set count=excluded.count, rate=coalesce(work_day.rate, excluded.rate), created_by=excluded.created_by"} returning id`, [a.firmId, id, siteId, date, item, l.count, a.id]);
+      if (!changed.length) throw new UserError("Attendance already exists. Check the online record before discarding this entry.");
       await q("update work_day w set rate=r.rate from day_rate r where r.payee_id=w.payee_id and r.item=w.item and w.payee_id=$1 and w.item=$2 and w.rate is null", [id, item]);
     }
     await log(q, a, "Marked workers", `${site.name}, ${date}: ${lines.map((l) => `${l.name} ${l.count}`).join(", ")}`.slice(0, 500));

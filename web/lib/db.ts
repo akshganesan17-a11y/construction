@@ -18,22 +18,25 @@ async function migrate(run: (sql: string) => Promise<{ rows: any[] }>) {
   } catch (e) { await run("rollback"); throw e; }
 }
 
-/** Hosted databases are always reached over TLS. Set DATABASE_CA to the provider's certificate to also verify the server. */
+/** Hosted databases are always reached over TLS. Set DATABASE_CA to the provider's certificate for a private certificate authority. */
 export function connection(url: string) {
   const u = new URL(url), local = ["localhost", "127.0.0.1", "::1", ""].includes(u.hostname);
   u.searchParams.delete("sslmode");
   const ca = process.env.DATABASE_CA?.replace(/\\n/g, "\n");
-  return { connectionString: u.toString(), ssl: local ? undefined : ca ? { ca } : { rejectUnauthorized: false } };
+  return { connectionString: u.toString(), ssl: local ? undefined : { rejectUnauthorized: true, ...(ca ? { ca } : {}) } };
 }
 
 async function open(): Promise<Db> {
   const url = process.env.DATABASE_URL;
   if (url) {
     const { default: pg } = await import("pg");
-    const pool = new pg.Pool({ ...connection(url), max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000 });
+    const max = Number(process.env.DB_POOL_SIZE ?? 3);
+    if(!Number.isInteger(max) || max<1 || max>50) throw Error("DB_POOL_SIZE must be between 1 and 50.");
+    const pool = new pg.Pool({ ...connection(url), max, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000 });
     pool.on("error", () => {}); // an idle connection closed by the server is replaced on next use
     const c = await pool.connect();
-    try { await migrate((t) => c.query(t)); } finally { c.release(); }
+    try { await migrate((t) => c.query(t)); } catch(e) { c.release(true); await pool.end(); throw e; }
+    c.release();
     return {
       q: async (t, p) => (await pool.query(t, p as any[])).rows as any,
       tx: async (fn) => {
