@@ -83,7 +83,8 @@ body::before { content:""; position:fixed; inset:0 0 auto; z-index:1; height:env
 .tick { display:flex; align-items:center; gap:var(--s-3); min-height:var(--tap) } .tick input { width:var(--icon-small); height:var(--icon-small); min-height:0; flex:none; accent-color:var(--primary) }
 .sheet-table { margin:var(--s-5) 0 } .sheet-table table { width:100%; font:var(--text-2) } .sheet-table :is(td,th) { padding:var(--s-3) var(--s-2) } .sheet-table .sign { min-width:var(--w-sign) }
 @media print {
-  .side,.top-bar,.tab-bar,.screen-only { display:none } .shell.office { display:block } .shell main { max-width:none; padding:0 } .scroll { overflow:visible }
-  .sheet-table table { font:var(--text-1) } .sheet-table :is(td,th) { border:var(--hair) solid var(--ink); white-space:normal }
+  .side,.top-bar,.tab-bar,.screen-only,.btn { display:none } .shell.office { display:block } .shell main { max-width:none; padding:0 } .scroll { overflow:visible }
+  .section { break-inside:avoid } .sheet-table table { font:var(--text-1) } .sheet-table :is(td,th) { border:var(--hair) solid var(--ink); white-space:normal }
 }
 @page { size:landscape; margin:12mm }
+.standalone { max-width:var(--w-read); margin:0 auto; padding:var(--s-6) var(--s-5) }

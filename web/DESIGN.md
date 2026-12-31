@@ -86,3 +86,7 @@ Get approval before adding a new pattern, component or token. Then record it her
 ## Printed sheets and tick lists
 - **Table:** only for a sheet people print and sign, such as the wage sheet. Use `.scroll.sheet-table`, so a phone scrolls it sideways. Printing hides the menus and anything in `.screen-only`, and prints on landscape paper. Everywhere else, use rows.
 - **Tick list:** `label.tick` with a checkbox, only where several can be chosen at once. For one choice, use a select or chips.
+
+## Two languages
+- Shared components pass their text through `Label`, which looks it up in `ui/locale.tsx`. Add the Tamil words there. A sentence with figures uses `Say` with both languages.
+- Names, notes and amounts are never translated. `LanguageButton` switches, and the phone remembers the choice.

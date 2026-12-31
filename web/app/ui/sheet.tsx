@@ -1,4 +1,5 @@
 "use client";
+import {Label} from "./locale";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, type Variant, RowBody } from "./basics";
 import { Icon, type IconName } from "./icons";
@@ -26,7 +27,7 @@ export function Sheet({ open, onClose, kicker, title, sub, step, children }: { o
 type Common = { title: ReactNode; sub?: ReactNode; children: ReactNode };
 export function SheetButton({ label, variant, icon, ...s }: Common & { label: ReactNode; variant?: Variant; icon?: IconName }) {
   const [open, setOpen] = useState(false);
-  return <><Button variant={variant} icon={icon} onClick={() => setOpen(true)}>{label}</Button><Sheet open={open} onClose={() => setOpen(false)} {...s} /></>;
+  return <><Button variant={variant} icon={icon} onClick={() => setOpen(true)}>{label}</Button><Sheet open={open} onClose={() => setOpen(false)} {...s} title={<Label>{s.title}</Label>} /></>;
 }
 export function SheetRow({ row, ...s }: Common & { row: Parameters<typeof RowBody>[0] }) {
   const [open, setOpen] = useState(false);

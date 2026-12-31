@@ -154,9 +154,51 @@ create table site_person (
   foreign key (firm_id, user_id) references app_user (firm_id, id), foreign key (firm_id, site_id) references site (firm_id, id));
 `;
 /** Supabase can expose every table in "public" through its web API. With row security on and no policies, that route sees nothing; the app connects as the table owner. */
+/** 12 and 13 stay empty: a test copy of the app may already have used those numbers. 14 runs once everywhere, whatever is there. */
+const V12 = "select 1;";
+const V13 = "select 1;";
+const V14 = `
+alter table firm add column if not exists trial_until timestamptz not null default (now() + interval '14 days'), add column if not exists paid_until timestamptz;
+alter table bill add column if not exists item text not null default '', add column if not exists qty numeric(14,3), add column if not exists unit text not null default '',
+  add column if not exists interstate boolean not null default false, add column if not exists entry_key text;
+create unique index if not exists bill_entry_key on bill (firm_id, entry_key);
+create table if not exists checkout (
+  ref text primary key, firm_id bigint not null references firm, amount integer not null check (amount > 0), months int not null check (months in (1,12)),
+  link_id text unique, url text, expires timestamptz not null, paid_at timestamptz, payment_id text unique);
+create index if not exists firm_payments on checkout (firm_id, expires);
+create table if not exists material_budget (
+  firm_id bigint not null references firm, site_id bigint not null, item text not null, unit text not null, qty numeric(14,3) not null check (qty > 0), amount bigint not null check (amount > 0),
+  foreign key (firm_id, site_id) references site (firm_id, id), primary key (site_id, item, unit));
+create table if not exists attendance_receipt (
+  firm_id bigint not null, user_id bigint not null, client_key text not null, saved_at timestamptz not null default now(),
+  primary key (firm_id, user_id, client_key), foreign key (firm_id, user_id) references app_user (firm_id, id));
+create table if not exists supervisor_invite (
+  token_hash text primary key, firm_id bigint not null, site_id bigint not null, owner_id bigint not null, phone text not null, name text not null,
+  expires_at timestamptz not null default now() + interval '24 hours', unique (firm_id, phone),
+  foreign key (firm_id, site_id) references site (firm_id, id), foreign key (firm_id, owner_id) references app_user (firm_id, id));
+create index if not exists invite_expiry on supervisor_invite (expires_at);
+create index if not exists bank_latest_id on bank_txn(firm_id,id desc);
+create index if not exists work_type on work_day(firm_id, lower(item));
+create index if not exists allocation_site_cost on allocation(site_id,category) include(amount);
+create index if not exists allocation_person on allocation(person_id) where person_id is not null;
+create index if not exists cash_site_cost on cash_entry(site_id,status) where kind='spent';
+create index if not exists cash_bill on cash_entry(bill_id) where bill_id is not null and status='ok';
+create index if not exists cash_recent on cash_entry(firm_id,entry_date desc,id desc);
+create index if not exists cash_pending on cash_entry(firm_id,entry_date desc,id desc) where status='pending';
+create index if not exists cash_person on cash_entry(person_id,kind,status);
+create index if not exists bill_period on bill(firm_id,bill_date);
+create index if not exists bill_identity on bill(firm_id,kind,lower(party),lower(bill_no)) where not closed;
+create index if not exists bank_open on bank_txn(firm_id,txn_date desc,account_id,seq desc) where status='open';
+create index if not exists bank_twin on bank_txn(firm_id,party_key,amount,txn_date);
+create index if not exists bank_import on bank_txn(account_id,txn_date) where import_id is not null;
+create index if not exists bank_list on bank_txn(firm_id,txn_date desc,account_id,seq desc);
+create index if not exists audit_recent on audit_log(firm_id,id desc);
+create index if not exists photo_usage on photo(user_id,created_at);
+create index if not exists session_user_id on session(user_id);
+`;
 const LOCK = `do $$ declare t record; begin
   for t in select tablename from pg_tables where schemaname = current_schema() and tableowner = current_user loop
     execute format('alter table %I enable row level security', t.tablename);
   end loop; end $$;`;
 /** Add new steps at the end. Never edit one that has been released. */
-export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK, V11 + LOCK];
+export const MIGRATIONS = [V1, V2 + LOCK, V3 + LOCK, V4 + LOCK, V5 + LOCK, V6 + LOCK, V7 + LOCK, V8 + LOCK, V9 + LOCK, V10 + LOCK, V11 + LOCK, V12, V13, V14 + LOCK];
