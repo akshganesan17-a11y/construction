@@ -21,22 +21,25 @@ From their public site, guide, release notes and a walk through their demo on 30
 | Contractors | Bill by rate and quantity | Batch 3 |
 | GST | Purchases and sales by month and rate, GSTIN, HSN code, Excel | Yes |
 | GST | Purchase totals by HSN code | Yes |
-| GST | CGST and SGST apart, credit from last month, month filed | Batch 3 |
+| GST | CGST, SGST and IGST on each bill | Done |
+| GST | Credit from last month, month filed | Batch 3 |
 | Supervisor | Own login, no profit or client money | Yes |
 | Supervisor | Only chosen sites, entries reviewed by the office, bills still missing a photo | Yes |
 | Supervisor | Statement to sign | Batch 3 |
 | Auditor | Own login that can see and download only, ask about a bill | Yes |
 | Bills | Several items with quantity and rate, loading and transport on top | Batch 3 |
 | Materials | Received, used, counted, moved to another site | Batch 3 |
-| Materials | Budget quantity and rate against bills, warning when over | Batch 3 |
-| Materials | Long ready list with Tamil names, HSN and GST | Batch 3 |
+| Materials | Budget quantity and amount against bills, warning when over | Done |
+| Materials | Ready list with Tamil names, HSN and GST | Done, 19 materials |
 | Money | Money in and out by month | Batch 3 |
 | Money | Bank to cash, owner and partner money in and out | Batch 3 |
 | Reports | Spending, material bought, wages by month, site summary, statements as PDF | Batch 3 |
 | Site | Planned, running, on hold, finished; files, photos and drawings; site log | Batch 3 |
 | People | Phone and bank details, call and WhatsApp | Batch 3 |
-| Language | Whole app in Tamil | Batch 4 |
-| Offline | Mark workers and add spending without signal | Batch 4 |
-| Other | Import from Excel, recycle bin, voice notes, budget alerts | Batch 4 |
+| Language | Common screens and buttons in Tamil | Done |
+| Language | The rest of the app in Tamil | Batch 4 |
+| Offline | Mark workers, add spending and ask for cash without signal | Done, except overtime and corrections |
+| Other | Import unpaid bills from Excel, download all data, supervisor invitations | Done |
+| Other | Recycle bin, voice notes, budget alerts | Batch 4 |
 
 Ours, and not seen there: payments from bank emails, SMS and statements (their bank accounts list typed entries, ticked by hand); expenses by voice; bill photos that fill in the details.

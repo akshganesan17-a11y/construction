@@ -1,5 +1,7 @@
 # Site Money
 
+See [the commercial pilot guide](PILOT.md) for site permissions, invoice tracking, offline expenses, GST, signup and payment setup.
+
 Every payment explained, site by site: bank payments, supervisor cash, unpaid bills and what each site is likely to make. The plan is in `../Plan v2 - self-funded build plan.md`. To show it to someone on a laptop, see `DEMO.md`. For payments from bank emails, `MAIL.md`. To put it online, `DEPLOY.md`.
 
 ## Try it
@@ -37,7 +39,7 @@ Owner: `demo@example.com`. Supervisor: `9000000001`. Password for both: `demo-pa
 - No WhatsApp bot, Tally import, attendance, purchase orders, GST matching or payouts.
 - A payment not matched to its bill counts twice in a site's cost until it is matched.
 - Margin leaves out office costs and tax, and is only as good as the "cost left to finish" estimate.
-- Needs internet. An unsent expense stays on the screen, but is lost if the page is closed.
+- Needs internet to open. On an already open supervisor form, saving offline queues an expense on the device. See PILOT.md.
 
 ## Checks
 

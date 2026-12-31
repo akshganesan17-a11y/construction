@@ -1,4 +1,5 @@
 "use client";
+import {Label} from "./locale";
 import { unstable_rethrow } from "next/navigation";
 import { startTransition, useActionState, useRef, useState, type ReactNode } from "react";
 import type { State } from "../actions";
@@ -37,21 +38,21 @@ export function Form({ action, send, button, busy: wait = "Saving…", done, kee
     <div className="sheet-foot"><Button type="submit" variant={variant} busy={busy}>{busy ? wait : button}</Button></div></form>;
 }
 export function Chips<T extends string | number>({ label, items, value, onPick, more, moreText = "More" }: { label: string; items: { id: T; text: string }[]; value: T | null; onPick: (id: T) => void; more?: () => void; moreText?: string }) {
-  return <fieldset className="chips"><legend>{label}</legend><div>{items.map((c) => <button type="button" key={c.id} aria-pressed={value === c.id} onClick={() => onPick(c.id)}>{c.text}</button>)}{more && <button type="button" className="chip-more" onClick={more}>{moreText}</button>}</div></fieldset>;
+  return <fieldset className="chips"><legend><Label>{label}</Label></legend><div>{items.map((c) => <button type="button" key={c.id} aria-pressed={value === c.id} onClick={() => onPick(c.id)}>{["Which site?","எந்த தளம்?","Which supervisor?"].includes(label)?c.text:<Label>{c.text}</Label>}</button>)}{more && <button type="button" className="chip-more" onClick={more}>{moreText}</button>}</div></fieldset>;
 }
 /** A file button that shows what was chosen. */
 export function FileField({ name, label, accept, hint, camera, required, onPick }: { name?: string; label: string; accept: string; hint?: ReactNode; camera?: boolean; required?: boolean; onPick?: (f: File | null) => void }) {
   const [file, setFile] = useState(""), input = useRef<HTMLInputElement>(null);
   const take = () => { const f = input.current?.files?.[0] ?? null; setFile(f?.name ?? ""); onPick?.(f); };
-  return <div className="file"><label className={file ? "picked" : ""}><input ref={(el) => { input.current = el; const reset = () => setFile(""); el?.form?.addEventListener("reset", reset); return () => el?.form?.removeEventListener("reset", reset); }} type="file" name={name} accept={accept} required={required} onChange={take} /><Icon name={file ? "check" : camera ? "camera" : "file"} /><span><b>{file || label}</b>{file && <small>Tap to change</small>}</span></label>{hint && <small>{hint}</small>}</div>;
+  return <div className="file"><label className={file ? "picked" : ""}><input ref={(el) => { input.current = el; const reset = () => setFile(""); el?.form?.addEventListener("reset", reset); return () => el?.form?.removeEventListener("reset", reset); }} type="file" name={name} accept={accept} required={required} onChange={take} /><Icon name={file ? "check" : camera ? "camera" : "file"} /><span><b>{file || <Label>{label}</Label>}</b>{file && <small>Tap to change</small>}</span></label>{hint && <small>{hint}</small>}</div>;
 }
 export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const unique = (l: string[]) => l.filter((x, i) => x && l.findIndex((y) => same(x, y)) === i);
 /** One tap for something used before, or a box for something new, which is offered next time. */
-export function Pick({ label, fresh, value, options, onChange }: { label: string; fresh: string; value: string; options: string[]; onChange: (v: string) => void }) {
+export function Pick({ label, fresh, value, options, also, onChange }: { label: string; fresh: string; value: string; options: string[]; also?: string[]; onChange: (v: string) => void }) {
   const [adding, setAdding] = useState(!options.length), input = useRef<HTMLInputElement>(null), chosen = options.find((o) => same(o, value)), open = adding || (!!value && !chosen);
   const add = () => { setAdding(true); onChange(""); setTimeout(() => input.current?.focus()); }, pick = (v: string) => { setAdding(false); onChange(v); };
   return <>{options.length > 8 ? <Field label={`${label} (optional)`}><select value={open ? "+" : chosen ?? ""} onChange={(e) => (e.target.value === "+" ? add() : pick(e.target.value))}><option value="">Not chosen</option>{options.map((o) => <option key={o}>{o}</option>)}<option value="+">Add new</option></select></Field>
     : options.length > 0 && <Chips label={`${label} (optional)`} value={open ? null : chosen ?? null} items={options.map((o) => ({ id: o, text: o }))} onPick={(o) => pick(o === chosen && !open ? "" : o)} more={open ? undefined : add} moreText="Add new" />}
-    {open && <Field label={options.length ? fresh : `${label} (optional)`} hint="Saved for next time."><input ref={input} value={value} maxLength={60} onChange={(e) => onChange(e.target.value)} /></Field>}</>;
+    {open && <Field label={options.length ? fresh : `${label} (optional)`} hint="Saved for next time."><input ref={input} value={value} maxLength={60} list={also && "also"} onChange={(e) => onChange(e.target.value)} /></Field>}{open && also && <datalist id="also">{also.map((x) => <option key={x}>{x}</option>)}</datalist>}</>;
 }
